@@ -1,44 +1,35 @@
+"""Offline SCM quickstart.
+
+Run:
+    python examples/01_quickstart.py
+
+This example uses only the public Python SDK. It does not require an API key,
+Ollama, a server, or network access.
 """
-SCM Quickstart — the smallest possible example.
 
-  $ python examples/01_quickstart.py
-
-This script:
-  1. Builds an SCM ChatEngine with default heuristic-only configuration
-     (no LLM required — runs fully offline).
-  2. Ingests four user turns establishing a fact and a routine.
-  3. Forces a deep-sleep cycle to consolidate.
-  4. Asks the agent to retrieve the stored fact.
-
-Expected output: the agent finds the fact even though the question phrasing
-doesn't share tokens with the original sentence — the magic of associative
-retrieval.
-"""
-from src.chat.engine import ChatEngine
+from scm import SCMEngine
 
 
 def main() -> int:
-    engine = ChatEngine(profile="chatbot", enable_auto_sleep=False)
+    memory = SCMEngine(session_id="quickstart", sandbox=True, offline=True)
 
-    # Ingest a few turns
-    print("→ ingesting turns…")
-    engine.chat("Hi, my name is Saish.")
-    engine.chat("I live in Bangalore and I love filter coffee.")
-    engine.chat("I'm a backend engineer working on distributed systems.")
-    engine.chat("Every Sunday I go for a long walk along the lake.")
+    print("adding memories")
+    memory.add_memory("My name is Saish.")
+    memory.add_memory("I am a backend engineer working on distributed systems.")
+    memory.add_memory("Every Sunday I walk by the lake.")
 
-    # Force a sleep cycle so the schema extractor has something to chew on
-    print("→ running deep-sleep cycle…")
-    stats = engine.force_sleep("deep")
-    if stats:
-        print(f"  schemas formed: {stats.get('schemas_formed', 0)}")
+    print("running sleep")
+    sleep = memory.sleep("deep")
+    print(f"sleep ok: {sleep.get('ok')} schemas={sleep.get('schemas_formed', 0)}")
 
-    # Retrieve
-    print("→ asking a question whose phrasing differs from the storage form…")
-    response, meta = engine.chat("What do I do for work?")
-    print(f"  agent: {response}")
-    print(f"  retrieved {meta.get('memories_retrieved', 0)} memories")
+    print("searching memory")
+    result = memory.search_memory("what does the user do for work?", limit=3)
+    for item in result.get("memories", []):
+        print(f"- {item['description']}")
 
+    summary = memory.wake_summary()
+    print("wake summary:")
+    print(summary.get("narrative") or "(nothing to summarize yet)")
     return 0
 
 

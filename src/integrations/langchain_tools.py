@@ -41,7 +41,7 @@ def make_scm_tools(scm_client: Any) -> List[Any]:
             close over this object — pass one client per logical user.
 
     Returns:
-        List of tool objects: [search_memory, add_memory, consolidate,
+        List of tool objects: [search_memory, add_memory, sleep,
         wake_summary]. Pass them straight into
         ``create_tool_calling_agent(llm, tools=..., prompt=...)`` or
         attach to ``ToolNode`` in LangGraph.
@@ -181,7 +181,7 @@ def make_scm_tools(scm_client: Any) -> List[Any]:
             return f"[add_memory error: {e}]"
 
     @tool
-    def consolidate(mode: str = "deep") -> str:
+    def sleep(mode: str = "deep") -> str:
         """Force a sleep-consolidation cycle right now.
 
         Most agents do NOT need this — SCM fires consolidation
@@ -198,7 +198,8 @@ def make_scm_tools(scm_client: Any) -> List[Any]:
             forgotten, contradictions resolved.
         """
         try:
-            r = scm_client.consolidate(mode=mode)
+            sleeper = getattr(scm_client, "sleep", None) or getattr(scm_client, "consolidate")
+            r = sleeper(mode=mode)
             return (
                 f"sleep cycle complete | "
                 f"consolidated={r.get('concepts_consolidated', 0)} "
@@ -207,7 +208,7 @@ def make_scm_tools(scm_client: Any) -> List[Any]:
                 f"contradictions_resolved={r.get('contradictions_resolved', 0)}"
             )
         except Exception as e:
-            return f"[consolidate error: {e}]"
+            return f"[sleep error: {e}]"
 
     @tool
     def wake_summary(since_hours: float = 24.0) -> str:
@@ -310,7 +311,7 @@ def make_scm_tools(scm_client: Any) -> List[Any]:
             return "(no profile yet — the user hasn't shared anything substantive)"
         return "What I know about the user:\n" + "\n".join(bullets)
 
-    return [search_memory, add_memory, consolidate, wake_summary, get_user_profile]
+    return [search_memory, add_memory, sleep, wake_summary, get_user_profile]
 
 
 __all__ = ["make_scm_tools"]

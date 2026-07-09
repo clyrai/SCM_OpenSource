@@ -1,87 +1,71 @@
-# scm-memory — SCM JS/TS SDK
+# scm-memory JS/TS SDK
 
-The SCM memory layer, in JavaScript. Works in Node 18+, Bun, Deno, modern
-browsers, Cloudflare Workers, Vercel Edge.
+Small JavaScript client for the SCM `/v1` REST API. It works in Node 18+,
+Bun, Deno, modern browsers, Cloudflare Workers, and Vercel Edge.
 
 ```bash
 npm install scm-memory
 ```
 
-## Quickstart
+Start SCM locally:
+
+```bash
+scm serve --host 127.0.0.1 --port 8000
+```
+
+Then call the same five tools exposed by Python, REST, MCP, and LangChain.
 
 ```js
 import { SCM } from "scm-memory";
 
 const scm = new SCM({
   baseUrl: "http://localhost:8000/v1",
-  userId: "alice@example.com",
+  userId: "alice",
 });
 
-// Store a memory
-await scm.addMemory("My name is Alice and I run on Tuesdays.");
+await scm.addMemory("Alice is allergic to peanuts.");
+await scm.addMemory("Alice is planning a Tuesday product launch.");
 
-// Retrieve later
-const { memories, wake_summary_pending } =
-  await scm.searchMemory("what's my routine?");
+const result = await scm.searchMemory("what should I remember for lunch?");
+console.log(result.memories);
 
-console.log(memories);
-// [{ id, description, type, confidence, created_at }]
-
-if (wake_summary_pending) {
-  // SCM detected idle activity, ran a sleep cycle while you weren't
-  // looking, and is surfacing the report on this call.
-  console.log("While you were away:", wake_summary_pending.narrative);
-}
+await scm.sleep("deep");
+const wake = await scm.wakeSummary(24);
+console.log(wake.narrative);
 ```
 
-## API surface
+## API Surface
 
 ```ts
 addMemory(text: string, metadata?: object): Promise<AddMemoryResponse>
 searchMemory(query: string, limit?: number): Promise<SearchMemoryResponse>
-consolidate(mode?: "deep" | "micro"): Promise<ConsolidateResponse>
+sleep(mode?: "deep" | "micro"): Promise<SleepResponse>
+consolidate(mode?: "deep" | "micro"): Promise<SleepResponse> // alias
 wakeSummary(sinceHours?: number): Promise<WakeSummaryResponse>
 forget(memoryId: string): Promise<ForgetResponse>
-listTools(format?: "openai"|"anthropic"|"gemini"|"openapi"|"all"): Promise<...>
-health(): Promise<...>
+listTools(format?: "openai" | "anthropic" | "gemini" | "openapi" | "all"): Promise<unknown>
+health(): Promise<HealthResponse>
 ```
 
-Most callers use only `addMemory` + `searchMemory`. SCM auto-fires sleep
-cycles when the user has been idle past the configured threshold (default
-5 minutes), so `consolidate` is a manual override you rarely need.
+Most callers only need `addMemory` and `searchMemory`. SCM automatically fires
+sleep after idle periods; `sleep()` is the manual override when you want a
+cycle immediately. `consolidate()` remains as a backward-compatible alias.
 
-## Wiring SCM into an OpenAI agent
+## Agent Tool Definitions
 
 ```js
-import OpenAI from "openai";
-import { SCM } from "scm-memory";
-
-const openai = new OpenAI();
-const scm = new SCM({ userId: "alice" });
-
-// Pull tool defs in OpenAI function-calling format
 const { tools } = await scm.listTools("openai");
-
-const resp = await openai.chat.completions.create({
-  model: "gpt-4o-mini",
-  messages: [{ role: "user", content: "I'm allergic to peanuts." }],
-  tools,
-});
-
-// When the model returns a tool_call, route it to SCM:
-for (const tc of resp.choices[0].message.tool_calls || []) {
-  const args = JSON.parse(tc.function.arguments);
-  if (tc.function.name === "add_memory") {
-    await scm.addMemory(args.text, args.metadata);
-  } else if (tc.function.name === "search_memory") {
-    await scm.searchMemory(args.query, args.limit);
-  }
-  // ...etc.
-}
 ```
 
-The same pattern works with Anthropic Claude (`scm.listTools("anthropic")`)
-and Google Gemini (`scm.listTools("gemini")`).
+The returned tool list uses the canonical names:
+
+```text
+add_memory
+search_memory
+sleep
+wake_summary
+forget
+```
 
 ## License
 

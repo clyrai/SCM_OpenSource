@@ -7,10 +7,17 @@ import uuid
 from fastapi.testclient import TestClient
 
 from src.api.main import app
+from src.integrations import memories_api
 
 
 def _session(prefix: str) -> str:
     return f"{prefix}_{uuid.uuid4().hex[:10]}"
+
+
+def _reset_memories_pool() -> None:
+    if memories_api._pool is not None:
+        memories_api._pool.stop()
+    memories_api._pool = None
 
 
 def test_profiles_endpoint_lists_product_presets():
@@ -99,3 +106,55 @@ def test_metrics_endpoint_exposes_prometheus_or_status_payload():
         "scm_http_requests_total" in body
         or '"enabled": false' in body
     )
+
+
+def test_v1_rest_exposes_sleep_contract(monkeypatch):
+    monkeypatch.setenv("LLM_PROVIDER", "")
+    monkeypatch.setenv("SCM_EMBEDDING_BACKEND", "hash")
+    monkeypatch.setenv("SCM_AUTO_SLEEP_DISABLE", "1")
+    _reset_memories_pool()
+
+    client = TestClient(app)
+    user_id = _session("v1_contract")
+
+    tools = client.get("/v1/tools?format=openai")
+    assert tools.status_code == 200
+    tool_names = [tool["function"]["name"] for tool in tools.json()["tools"]]
+    assert tool_names == ["add_memory", "search_memory", "sleep", "wake_summary", "forget"]
+
+    added = client.post(
+        "/v1/memories",
+        json={
+            "user_id": user_id,
+            "text": "Alice is allergic to peanuts.",
+            "sync": True,
+        },
+    )
+    assert added.status_code == 200
+    assert added.json()["ok"] is True
+    assert added.json()["concepts_added"] >= 1
+
+    found = client.post(
+        "/v1/memories/search",
+        json={
+            "user_id": user_id,
+            "query": "What should Alice avoid for lunch?",
+            "wait_for_pending": True,
+        },
+    )
+    assert found.status_code == 200
+    assert found.json()["ok"] is True
+
+    slept = client.post("/v1/memories/sleep", json={"user_id": user_id, "mode": "deep"})
+    assert slept.status_code == 200
+    assert slept.json()["user_id"] == user_id
+
+    alias = client.post("/v1/memories/consolidate", json={"user_id": user_id, "mode": "micro"})
+    assert alias.status_code == 200
+    assert alias.json()["user_id"] == user_id
+
+    summary = client.get(f"/v1/wake-summary?user_id={user_id}&since_hours=24")
+    assert summary.status_code == 200
+    assert summary.json()["ok"] is True
+
+    _reset_memories_pool()

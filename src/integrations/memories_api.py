@@ -9,7 +9,8 @@ cached. The next call surfaces the cached summary in the response.
 Endpoints:
     POST   /v1/memories              add_memory tool
     POST   /v1/memories/search       search_memory tool
-    POST   /v1/memories/consolidate  consolidate tool (manual override)
+    POST   /v1/memories/sleep        sleep tool (manual override)
+    POST   /v1/memories/consolidate  backward-compatible alias for sleep
     GET    /v1/memories/{id}/lineage version lineage + conflict provenance
     GET    /v1/wake-summary          wake_summary tool
     DELETE /v1/memories/{id}         forget tool
@@ -82,8 +83,8 @@ def _namespace_for_account(request, payload: Dict[str, Any]) -> Dict[str, Any]:
 
 
 # Tools that count as real user activity (reset the idle timer).
-# System / admin tools (consolidate, wake_summary, forget) do NOT bump
-# activity, so a manual consolidate doesn't make the user look "active"
+# System / admin tools (sleep/consolidate, wake_summary, forget) do NOT bump
+# activity, so a manual sleep doesn't make the user look "active"
 # to the auto-sleep sweeper.
 _USER_ACTIVITY_TOOLS = frozenset({"add_memory", "search_memory"})
 _ALLOWED_AUTO_SLEEP_MODES = frozenset({"auto", "night_only", "idle_only", "off"})
@@ -131,8 +132,8 @@ def _invoke(tool_name: str, args: Dict[str, Any]) -> Dict[str, Any]:
         # then run the handler (which calls engine.chat synchronously).
         pool.wait_for_pending(user_id, timeout=10.0)
 
-    # ── Special path: consolidate goes through the pool's wake cache ─────
-    if tool_name == "consolidate":
+    # ── Special path: sleep goes through the pool's wake cache ───────────
+    if tool_name in {"sleep", "consolidate"}:
         # Drain pending ingests so consolidation sees the most recent state.
         pool.wait_for_pending(user_id, timeout=10.0)
         mode = args.get("mode") or "deep"
@@ -206,12 +207,18 @@ async def search_memory(payload: Dict[str, Any], request: Request) -> Dict[str, 
 
 @router.post("/memories/consolidate")
 async def consolidate(payload: Dict[str, Any], request: Request) -> Dict[str, Any]:
+    """Backward-compatible alias for /v1/memories/sleep."""
+    return _invoke("consolidate", _namespace_for_account(request, payload or {}))
+
+
+@router.post("/memories/sleep")
+async def sleep(payload: Dict[str, Any], request: Request) -> Dict[str, Any]:
     """Manually trigger a sleep cycle. Body: {user_id?, mode?}.
 
     Most callers do not need this — the auto-sleep sweeper fires it
     automatically when the user has been idle past the threshold.
     """
-    return _invoke("consolidate", _namespace_for_account(request, payload or {}))
+    return _invoke("sleep", _namespace_for_account(request, payload or {}))
 
 
 @router.get("/wake-summary")

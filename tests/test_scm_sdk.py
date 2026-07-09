@@ -1,6 +1,9 @@
 """Smoke tests for the SCM Python SDK wrapper."""
 
+import importlib.resources as resources
+
 from scm import SCMEngine, list_profiles
+from src.integrations.tools import export_all_openai, get_tool
 
 
 def test_sdk_profiles_exposed():
@@ -26,3 +29,45 @@ def test_sdk_sandbox_export_import_roundtrip():
 
     stats = engine.import_memory(exported, replace_existing=True)
     assert stats["concepts_imported"] == exported["counts"]["concepts"]
+
+
+def test_sdk_offline_five_tool_contract():
+    engine = SCMEngine(session_id="sdk_contract", profile="agent", sandbox=True, offline=True)
+
+    added = engine.add_memory("Alice is allergic to peanuts.")
+    assert added["ok"] is True
+    assert added["concepts_added"] >= 1
+    assert added["concepts_total"] >= 1
+    assert added["memory_id"]
+
+    found = engine.search_memory("What should Alice avoid for lunch?")
+    assert found["ok"] is True
+    assert found["retrieved_count"] >= 1
+
+    slept = engine.sleep("deep")
+    assert slept["ok"] is True
+    assert slept["mode"] == "deep"
+
+    alias = engine.consolidate("micro")
+    assert alias["ok"] is True
+    assert alias["mode"] == "micro"
+
+    summary = engine.wake_summary()
+    assert summary["ok"] is True
+    assert "narrative" in summary
+
+    forgotten = engine.forget(added["memory_id"])
+    assert forgotten["ok"] is True
+
+
+def test_tool_exports_use_sleep_with_consolidate_alias():
+    names = [tool["function"]["name"] for tool in export_all_openai()]
+    assert names == ["add_memory", "search_memory", "sleep", "wake_summary", "forget"]
+    assert get_tool("sleep") is get_tool("consolidate")
+
+
+def test_runtime_package_resources_are_addressable():
+    locale = resources.files("src.core").joinpath("locales/en.json")
+    static = resources.files("src.api").joinpath("static/app.html")
+    assert locale.is_file()
+    assert static.is_file()

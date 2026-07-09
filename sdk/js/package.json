@@ -1,7 +1,7 @@
 {
   "name": "scm-memory",
-  "version": "0.1.0",
-  "description": "SCM memory layer client — works like human memory (wake + sleep phases) for any agent.",
+  "version": "0.9.0",
+  "description": "SCM lifecycle memory client for any agent: add, search, sleep, wake summary, forget.",
   "main": "src/index.js",
   "types": "src/index.d.ts",
   "type": "module",
@@ -17,8 +17,17 @@
     "ai",
     "scm"
   ],
-  "author": "SCM Team",
+  "author": "Saish Shinde <saish.shinde.jb@gmail.com>",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/clyrai/SCM_OpenSource.git",
+    "directory": "sdk/js"
+  },
+  "bugs": {
+    "url": "https://github.com/clyrai/SCM_OpenSource/issues"
+  },
+  "homepage": "https://github.com/clyrai/SCM_OpenSource#readme",
   "engines": {
     "node": ">=18.0.0"
   }

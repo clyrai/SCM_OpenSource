@@ -62,7 +62,7 @@ ollama pull nomic-embed-text   # ~270 MB embedding model
 Create a `.env` file:
 
 ```bash
-OPENAI_API_KEY=sk-your-key-here
+OPENAI_API_KEY=<your-openai-key>
 SCM_EMBEDDING_BACKEND=ollama
 SCM_EMBEDDING_MODEL=nomic-embed-text
 SCM_DATA_DIR=./scm-data

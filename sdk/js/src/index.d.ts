@@ -44,7 +44,7 @@ export interface SearchMemoryResponse {
   wake_summary_pending?: WakeSummaryPending;
 }
 
-export interface ConsolidateResponse {
+export interface SleepResponse {
   ok: boolean;
   user_id: string;
   mode: "deep" | "micro";
@@ -53,6 +53,8 @@ export interface ConsolidateResponse {
   concepts_forgotten: number;
   contradictions_resolved: number;
 }
+
+export type ConsolidateResponse = SleepResponse;
 
 export interface WakeSummaryResponse {
   ok: boolean;
@@ -80,7 +82,8 @@ export class SCM {
 
   addMemory(text: string, metadata?: Record<string, unknown> | null): Promise<AddMemoryResponse>;
   searchMemory(query: string, limit?: number): Promise<SearchMemoryResponse>;
-  consolidate(mode?: "deep" | "micro"): Promise<ConsolidateResponse>;
+  sleep(mode?: "deep" | "micro"): Promise<SleepResponse>;
+  consolidate(mode?: "deep" | "micro"): Promise<SleepResponse>;
   wakeSummary(sinceHours?: number): Promise<WakeSummaryResponse>;
   forget(memoryId: string): Promise<ForgetResponse>;
   listTools(format?: ToolFormat): Promise<unknown>;

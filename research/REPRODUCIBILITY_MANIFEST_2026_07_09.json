@@ -1,0 +1,68 @@
+{
+  "schema_version": "scm-reproducibility-manifest-v1",
+  "date": "2026-07-09",
+  "release_target": "v0.9.0-product-runtime",
+  "paper": {
+    "path": "research/SCM_Final_Paper.pdf",
+    "bytes": 594965,
+    "sha256": "dcd2866f2cc78ea02e7b151f83b18bb80990e569d13aa6b6613f188c1cf0b1b9"
+  },
+  "artifact_policy": "Full raw benchmark directories are distributed as GitHub Release assets rather than committed directly to Git.",
+  "artifacts": [
+    {
+      "asset": "scm-alb-v02-canonical-1500.tar.gz",
+      "asset_bytes": 741981,
+      "asset_sha256": "16ed4ef250fd1ee57a6e61b3719d24c5f46c4d67ae655d27c7cf046ae938fad8",
+      "source": "research/benchmarks/alb/results_v02_50p_5seed/",
+      "row_count": 1500,
+      "complete_matrix": true,
+      "manifest_sha256": "f76c67e3091000f4f1adac7eeb90e52d17ef55fd0bfa4c1f3bd68538d7e86b4a",
+      "aggregate_sha256": "062d07e4b8b12482a359eab3ef38475209043c307aceae4317b054c556455797"
+    },
+    {
+      "asset": "scm-alb-v02-reference-4000.tar.gz",
+      "asset_bytes": 1846971,
+      "asset_sha256": "0eb041d0d93418646d96375076ccf587846d1d7e3438f83e3ea47ac66ff82b53",
+      "source": "research/benchmarks/alb/results_v02_50p_5seed_with_refs/",
+      "row_count": 4000,
+      "complete_matrix": true,
+      "manifest_sha256": "a3a6a09de7af66188a0156b6cae10783aa858fc93ac2f9246d1994e643d11785",
+      "aggregate_sha256": "c26a60861ff6757ae74b138af5772ee7303fe0a1bfb80d2ea00fb25afb45b2da"
+    },
+    {
+      "asset": "scm-ablation-1200.tar.gz",
+      "asset_bytes": 528185,
+      "asset_sha256": "378e31f4beebb0b92337681464979f027b95294f223d93cab670893c930e6126",
+      "source": "research/benchmarks/alb/results_scm_ablation_20p_5seed/",
+      "row_count": 1200,
+      "complete_matrix": true,
+      "manifest_sha256": "598020873db2114930d4bbf035a3653d4cfd19a83a64109e3b4728b31534dab1",
+      "aggregate_sha256": "953893f92879bd9335792bc63b0250e146c114e447e02ed708ffd479e797143c"
+    },
+    {
+      "asset": "scm-mem0-official-500.tar.gz",
+      "asset_bytes": 13359936,
+      "asset_sha256": "f256f3a182dbc68d45cd3d9074a56873a28de5f388f0272ea8e9a518ef0db369",
+      "source": "research/benchmarks/alb/results_mem0_official_openai_v02_50p_5seed_plan/",
+      "row_count": 500,
+      "complete_matrix": true,
+      "crash_count": 0,
+      "manifest_sha256": "68952d05e24c47bdb12d1c2599626140410f6cdbdb5e29513cc112ee74033f0c",
+      "aggregate_sha256": "f91308cc3052162123d86485ec48faaba31718b0d2ea3a8d391124fee2cb2890",
+      "run_status_sha256": "4ed960a19ab834205f67997213a5f5be903b958b270b6213047e285854bed6af",
+      "crashes_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "asset": "scm-real-llm-openai.tar.gz",
+      "asset_bytes": 2288,
+      "asset_sha256": "b052e1fee170f89b606937daf48e0cf346f9df0b913c99c9773c9a4b992aca44",
+      "source": "research/metrics/real_llm/",
+      "backend": "openai",
+      "model": "gpt-5.4-mini",
+      "passed": 6,
+      "failed": 0,
+      "pass_rate": 1.0,
+      "latest_sha256": "dab4a17221f9efe898baf3b6582190b56507fc062119d84479c58364e9cde94c"
+    }
+  ]
+}

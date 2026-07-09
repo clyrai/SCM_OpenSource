@@ -213,7 +213,7 @@ print(llm._chat('Reply with the single word OK.', num_predict=10))
 ```bash
 # .env
 LLM_PROVIDER=openai
-OPENAI_API_KEY=sk-...
+OPENAI_API_KEY=<your-openai-key>
 OPENAI_MODEL=gpt-4o-mini
 OPENAI_BASE_URL=https://api.openai.com/v1
 
