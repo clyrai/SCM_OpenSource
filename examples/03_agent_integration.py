@@ -7,6 +7,13 @@ shows the product pattern without requiring LangChain or a provider key:
 2. Generate the app/agent response however you like.
 3. Add durable user facts back into SCM.
 4. Let SCM sleep and produce a wake summary.
+
+Expected output shape:
+
+    user: Project SCM is a product-grade memory runtime.
+    agent: ...
+    wake summary:
+    ...
 """
 
 from scm import SCMEngine

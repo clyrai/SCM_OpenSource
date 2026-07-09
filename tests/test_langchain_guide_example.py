@@ -24,7 +24,7 @@ def _smoke_manual_path():
     """The 'manual control' pattern from §2 of the guide."""
     from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
     from langchain_openai import ChatOpenAI
-    from src.integrations.langchain_adapter import SCMClient
+    from scm import SCMClient
 
     user_id = f"guide_smoke_{uuid.uuid4().hex[:8]}"
     scm = SCMClient(user_id=user_id, base_url="http://localhost:8000/v1")

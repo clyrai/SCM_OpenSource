@@ -7,6 +7,8 @@ SCM has two public paths:
 
 ## Start Here
 
+- [Getting Started](GETTING_STARTED.md): install, demo, Python SDK, REST/MCP.
+- [Product Thesis](PRODUCT.md): what makes SCM different from retrieval memory.
 - [Architecture](ARCHITECTURE.md): product-level runtime model.
 - [Phases](PHASES.md): Phase 1-7 map from the paper to code behavior.
 - [Integrations](INTEGRATIONS.md): REST, MCP, SDK, LangChain, and tool schemas.

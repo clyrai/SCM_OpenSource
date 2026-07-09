@@ -30,8 +30,20 @@ cd /tmp
 Expected quickstart output includes:
 
 ```text
-search results:
-- scm helps agents remember user preferences across sessions
+adding memories
+running sleep
+sleep ok: True schemas=...
+searching memory
+- ...
+wake summary:
+...
+```
+
+Expected agent integration output includes:
+
+```text
+user: Project SCM is a product-grade memory runtime.
+agent: ...
 wake summary:
 ...
 ```

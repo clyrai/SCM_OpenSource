@@ -1,6 +1,8 @@
 """
 Memory API Endpoints
 """
+import os
+
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 from typing import List, Optional, Dict, Any
@@ -11,7 +13,7 @@ from ..core.encoder import MeaningEncoder
 from ..core.value_tagger import ValueTagger
 from ..core.working_memory import WorkingMemory
 from ..core.long_term_memory import LongTermMemory
-from ..llm import LLMExtractor
+from ..llm import LLMExtractor, OfflineLLM
 
 router = APIRouter(prefix="/memory", tags=["memory"])
 
@@ -20,20 +22,26 @@ encoder: Optional[MeaningEncoder] = None
 value_tagger: Optional[ValueTagger] = None
 working_memory: Optional[WorkingMemory] = None
 long_term_memory: Optional[LongTermMemory] = None
-llm_extractor: Optional[LLMExtractor] = None
+llm_extractor: Optional[Any] = None
 
 
 def init_memory_components():
     """Initialize memory components with LLM"""
     global encoder, value_tagger, working_memory, long_term_memory, llm_extractor
 
-    # Initialize LLM extractor (llama3.2 works reliably for text extraction)
-    llm_extractor = LLMExtractor(model="llama3.2:latest")
-    health = llm_extractor.health_check()
-    print(f"LLM Status: {health}")
+    provider = os.environ.get("LLM_PROVIDER", "").strip().lower()
+    if provider in {"ollama", "deepseek", "openai"}:
+        llm_extractor = LLMExtractor(model=os.environ.get("LLM_MODEL") or None, provider=provider)
+        health = llm_extractor.health_check()
+        print(f"LLM Status: {health}")
+    else:
+        llm_extractor = OfflineLLM()
+        print("LLM Status: offline heuristic mode")
 
     # Initialize encoder with LLM
-    encoder = MeaningEncoder(llm=llm_extractor)
+    encoder = MeaningEncoder(
+        llm=None if getattr(llm_extractor, "provider", None) == "offline" else llm_extractor
+    )
     value_tagger = ValueTagger()
     working_memory = WorkingMemory()
     long_term_memory = LongTermMemory()

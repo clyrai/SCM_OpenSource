@@ -215,7 +215,7 @@ This is the pattern the brutal harness uses, verified against 16/16 scenarios. T
 """langchain_with_scm.py — minimal LangChain agent backed by SCM."""
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 from langchain_openai import ChatOpenAI
-from src.integrations.langchain_adapter import SCMClient
+from scm import SCMClient
 
 # 1. SCM client — partition key is user_id. Different user_id = different memories.
 scm = SCMClient(user_id="alex", base_url="http://localhost:8000/v1")
@@ -278,7 +278,7 @@ When you want the agent to *decide* when to remember and when to recall — not 
 from langchain.agents import create_agent
 from langchain_openai import ChatOpenAI
 
-from src.integrations.langchain_adapter import SCMClient
+from scm import SCMClient
 from src.integrations.langchain_tools import make_scm_tools
 
 # 1. SCM client — Bearer-authed against SCM Cloud (or unauthenticated against self-hosted)

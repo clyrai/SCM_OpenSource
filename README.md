@@ -1,145 +1,133 @@
 # SCM: Sleep-Consolidated Memory
 
-SCM is a local-first lifecycle memory runtime for AI agents.
+SCM is plug-and-play lifecycle memory for AI agents.
 
-Most memory layers store facts and retrieve them later. SCM adds the missing
-second half of memory: while the user is away, it can consolidate, forget,
-extract schemas, preserve current facts through contradictions, and generate a
-wake summary.
+Most memory layers store facts and retrieve them later. SCM keeps that simple
+surface, then adds the human-like part that normal retrieval misses: memory can
+sleep, consolidate, forget stale noise, preserve current facts through
+contradictions, discover schemas, and wake with a summary of what changed.
 
-The research claim is intentionally narrow: SCM is not a universal replacement
-for retrieval systems. It is a product-grade memory runtime for agents whose
-memory must change between sessions.
-
-- Paper: [research/SCM_Final_Paper.pdf](research/SCM_Final_Paper.pdf)
-- Reproducibility: [docs/REPRODUCIBILITY.md](docs/REPRODUCIBILITY.md)
-- Artifacts: [docs/ARTIFACTS.md](docs/ARTIFACTS.md)
-- License: [MIT](LICENSE)
-
-## Install
+## Try It In 60 Seconds
 
 ```bash
-python -m venv venv
-source venv/bin/activate
-pip install "git+https://github.com/clyrai/SCM_OpenSource.git@v0.9.0-product-runtime"
+python -m venv .venv
+source .venv/bin/activate
+pip install scm-memory
+scm demo
 ```
 
-SCM stores local runtime data in `~/.scm` by default. Override with
-`SCM_DATA_DIR=/path/to/data`.
+Open the printed local URL, add a few facts, run sleep, and read the wake
+summary. No OpenAI key, hosted account, or vector database is required for the
+first run.
 
-For local development from a source checkout, use `pip install -e .`.
+Check your install:
 
-## 60-Second Python Quickstart
+```bash
+scm doctor
+```
+
+## Use SCM In Your App
 
 ```python
 from scm import SCMEngine
 
 memory = SCMEngine(session_id="demo", sandbox=True, offline=True)
 
-memory.add_memory("My name is Saish.")
-memory.add_memory("I work on distributed systems.")
-memory.add_memory("Every Sunday I walk by the lake.")
-
+memory.add_memory("The user is building a lifecycle-memory product.")
+memory.add_memory("The product must stay local-first and plug-and-play.")
 memory.sleep("deep")
 
-result = memory.search_memory("what does the user do for work?")
-for item in result["memories"]:
-    print(item["description"])
+result = memory.search_memory("what is the user building?")
+print(result["memories"][0]["description"])
 
 print(memory.wake_summary()["narrative"])
 ```
 
-Run the packaged example:
-
-```bash
-python examples/01_quickstart.py
-```
-
-## CLI
-
-```bash
-scm chat
-scm sleep --mode deep
-scm wake-summary --hours 24
-scm status
-scm export memory.json
-```
-
-## Run As A Local Memory Server
-
-```bash
-scm serve --host 127.0.0.1 --port 8000
-```
-
-Then call the universal five-tool API:
-
-```bash
-curl -s http://127.0.0.1:8000/v1/health
-
-curl -s -X POST http://127.0.0.1:8000/v1/memories \
-  -H 'Content-Type: application/json' \
-  -d '{"user_id":"demo","text":"I prefer concise technical answers."}'
-
-curl -s -X POST http://127.0.0.1:8000/v1/memories/search \
-  -H 'Content-Type: application/json' \
-  -d '{"user_id":"demo","query":"communication preferences","wait_for_pending":true}'
-```
-
 ## Universal Five-Tool Contract
 
-SCM exposes the same memory contract everywhere:
+SCM exposes the same contract through Python, CLI, REST, MCP, JavaScript, and
+LangChain/LangGraph:
 
 | Tool | Purpose |
 |---|---|
 | `add_memory` | Store a fact, event, preference, or observation. |
 | `search_memory` | Retrieve memories by associative recall. |
-| `sleep` | Force consolidation, schema extraction, adaptive forgetting, and curiosity. |
-| `wake_summary` | Report what changed while the user was away. |
+| `sleep` | Run consolidation, schema extraction, forgetting, contradiction handling, and curiosity. |
+| `wake_summary` | Report what changed during idle/sleep time. |
 | `forget` | Suppress a specific memory by id. |
 
 `consolidate` remains a backward-compatible alias for `sleep`.
 
-Supported surfaces:
+## Product Surfaces
 
-- Python SDK: `from scm import SCMEngine`
-- CLI: `scm chat`, `scm sleep`, `scm wake-summary`, `scm serve`, `scm mcp`
-- REST/OpenAPI: `/v1`
-- MCP: Claude Desktop, Cursor, VS Code, custom agents
-- JavaScript SDK: `sdk/js`
-- LangChain/LangGraph adapters: `src/integrations`
+```bash
+scm demo
+scm chat
+scm serve --host 127.0.0.1 --port 8000
+scm mcp
+scm sleep --mode deep
+scm wake-summary --hours 24
+```
 
-## MCP
+Python:
+
+```python
+from scm import SCMClient, SCMEngine
+```
+
+REST:
+
+```bash
+curl -s http://127.0.0.1:8000/v1/tools?format=openai
+```
+
+JavaScript:
+
+```bash
+npm install scm-memory
+```
+
+```js
+import { SCM } from "scm-memory";
+
+const scm = new SCM({ baseUrl: "http://localhost:8000/v1", userId: "demo" });
+await scm.addMemory("The user likes concise technical answers.");
+const recall = await scm.searchMemory("communication preference");
+console.log(recall.memories);
+```
+
+MCP:
 
 ```bash
 scm mcp
 ```
 
-For HTTP transport:
-
-```bash
-scm mcp --transport http --host 127.0.0.1 --port 8765
-```
-
-## Product And Research Paths
-
-If you want to use SCM in an application, start with:
-
-- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
-- [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md)
-- [examples/README.md](examples/README.md)
-
-If you want to inspect the paper evidence, start with:
-
-- [docs/PHASES.md](docs/PHASES.md)
-- [docs/REPRODUCIBILITY.md](docs/REPRODUCIBILITY.md)
-- [docs/ARTIFACTS.md](docs/ARTIFACTS.md)
+Use it with Claude Desktop, Cursor, VS Code, or any MCP-compatible agent.
 
 ## What SCM Is Not
 
-SCM is not a vector database, not a chatbot UI, and not a claim that every
-memory workload is a sleep workload. Retrieval systems remain strong for fixed
-snapshot lookup. SCM targets lifecycle workloads: interference, contradiction,
-schema discovery, curiosity gaps, and wake summaries after idle time.
+SCM is not a vector database wrapper, not a chatbot UI, and not a claim that
+sleep-style memory wins every retrieval task. Retrieval systems remain strong
+for fixed snapshot lookup. SCM targets lifecycle workloads: interference,
+contradiction, schema discovery, curiosity gaps, and wake summaries after idle
+time.
+
+## Docs
+
+- [Getting Started](docs/GETTING_STARTED.md)
+- [Product Thesis](docs/PRODUCT.md)
+- [Architecture](docs/ARCHITECTURE.md)
+- [Integrations](docs/INTEGRATIONS.md)
+- [Reproducibility](docs/REPRODUCIBILITY.md)
+- [Artifacts](docs/ARTIFACTS.md)
+
+## Research
+
+The paper is proof for the product, not the first-use path.
+
+- Paper: [research/SCM_Final_Paper.pdf](research/SCM_Final_Paper.pdf)
+- Reproducibility: [docs/REPRODUCIBILITY.md](docs/REPRODUCIBILITY.md)
+- Release artifacts: [GitHub Releases](https://github.com/clyrai/SCM_OpenSource/releases)
 
 ## Citation
 
@@ -154,10 +142,6 @@ schema discovery, curiosity gaps, and wake summaries after idle time.
 }
 ```
 
-## Contact
+## License
 
-Saish Shinde
-
-Clyrai IP Studio
-
-saish.shinde.jb@gmail.com
+[MIT](LICENSE)

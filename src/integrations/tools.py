@@ -659,7 +659,7 @@ def export_openapi_spec(server_url: str = "https://api.scm.example.com") -> Dict
                 "(attention, encoding, retrieval) plus sleep phase "
                 "(consolidation, schema extraction, knowledge-gap filling)."
             ),
-            "version": "0.9.0",
+            "version": "0.9.1",
         },
         "servers": [{"url": server_url}],
         "paths": paths,

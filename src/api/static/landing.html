@@ -733,7 +733,7 @@
           <button class="code-tab" data-tab="langchain">langchain</button>
         </div>
 <div class="code-block" id="codeBlock"><span class="com"># pip install scm-memory</span>
-<span class="kw">from</span> scm_memory <span class="kw">import</span> <span class="fn">SCMClient</span>
+<span class="kw">from</span> scm <span class="kw">import</span> <span class="fn">SCMClient</span>
 
 scm = <span class="fn">SCMClient</span>(
     api_key=<span class="str">"scm_live_..."</span>,
@@ -937,7 +937,7 @@ result = scm.<span class="fn">search_memory</span>(query=<span class="str">"when
   const codeBlock = document.getElementById("codeBlock");
   const SNIPPETS = {
     python: `<span class="com"># pip install scm-memory</span>
-<span class="kw">from</span> scm_memory <span class="kw">import</span> <span class="fn">SCMClient</span>
+<span class="kw">from</span> scm <span class="kw">import</span> <span class="fn">SCMClient</span>
 
 scm = <span class="fn">SCMClient</span>(
     api_key=<span class="str">"scm_live_..."</span>,
@@ -965,7 +965,7 @@ curl -X POST https://scm.run/v1/memories/search \\
 
     langchain: `<span class="kw">from</span> langchain_openai <span class="kw">import</span> <span class="fn">ChatOpenAI</span>
 <span class="kw">from</span> langchain_core.messages <span class="kw">import</span> <span class="fn">SystemMessage</span>, <span class="fn">HumanMessage</span>
-<span class="kw">from</span> scm_memory <span class="kw">import</span> <span class="fn">SCMClient</span>
+<span class="kw">from</span> scm <span class="kw">import</span> <span class="fn">SCMClient</span>
 
 scm = <span class="fn">SCMClient</span>(api_key=<span class="str">"scm_live_..."</span>)
 llm = <span class="fn">ChatOpenAI</span>(model=<span class="str">"deepseek-chat"</span>, ...)

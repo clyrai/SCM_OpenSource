@@ -9,11 +9,13 @@ Sub-commands:
     scm export <path>       Dump memory state to JSON.
     scm import <path>       Load memory state from JSON.
     scm serve               Run the FastAPI service (delegates to uvicorn).
+    scm demo                Run the 60-second local lifecycle-memory demo.
+    scm doctor              Check package, assets, data dir, and provider config.
     scm version             Print the SCM version.
     scm config              Print resolved configuration.
 
 Profiles are env-driven (see docs/DEPLOYMENT.md). The CLI honours:
-    LLM_PROVIDER          ollama | deepseek | openai (default: ollama)
+    LLM_PROVIDER          ollama | deepseek | openai | empty (default: offline)
     SCM_EMBEDDING_BACKEND sentence_transformers | ollama | openai_compat | hash
     SCM_DATA_DIR          where to persist sessions (default: ~/.scm)
 """
@@ -277,6 +279,177 @@ def cmd_serve(args: argparse.Namespace) -> int:
     return 0
 
 
+def _demo_uses_default_runtime() -> bool:
+    """True when no provider was configured before `scm demo` started."""
+    return not os.environ.get("LLM_PROVIDER") and not os.environ.get("SCM_EMBEDDING_BACKEND")
+
+
+def _apply_demo_defaults() -> str:
+    """Make `scm demo` work offline unless the user already configured providers."""
+    if _demo_uses_default_runtime():
+        os.environ.setdefault("LLM_PROVIDER", "")
+        os.environ.setdefault("SCM_EMBEDDING_BACKEND", "hash")
+        os.environ.setdefault("IDLE_LEARNER_ENABLED", "false")
+        return "offline/hash"
+    provider = os.environ.get("LLM_PROVIDER") or "offline"
+    embedding = os.environ.get("SCM_EMBEDDING_BACKEND") or "default"
+    return f"{provider}/{embedding}"
+
+
+def _version_string() -> str:
+    try:
+        import importlib.metadata as md
+        return md.version("scm-memory")
+    except Exception:
+        try:
+            import tomllib
+            here = Path(__file__).resolve().parents[2]
+            data = tomllib.loads((here / "pyproject.toml").read_text())
+            return str(data["project"]["version"])
+        except Exception:
+            return "(unknown)"
+
+
+def _redacted_env_value(name: str) -> str:
+    value = os.environ.get(name)
+    if not value:
+        return "(unset)"
+    if "KEY" in name or "TOKEN" in name or "SECRET" in name:
+        return "[set, redacted]"
+    return value
+
+
+def _print_demo_banner(url: str, mode: str) -> None:
+    print("SCM local demo")
+    print(f"  url      : {url}")
+    print(f"  data_dir : {_scm_data_dir()}")
+    print(f"  mode     : {mode}")
+    print()
+    print("Try this in the browser:")
+    print("  1. Add three facts about yourself or a project.")
+    print("  2. Click /sleep to force consolidation.")
+    print("  3. Read the wake summary and search memory.")
+    print()
+    print("SCM is running as lifecycle memory: add, search, sleep, wake_summary, forget.")
+
+
+def cmd_demo(args: argparse.Namespace) -> int:
+    """Run the 60-second local product demo."""
+    mode = _apply_demo_defaults()
+    url = f"http://{args.host}:{args.port}/demo"
+    _print_demo_banner(url, mode)
+    if args.dry_run:
+        print()
+        print("dry_run: server not started")
+        return 0
+    if args.open:
+        try:
+            import webbrowser
+            webbrowser.open(url)
+        except Exception:
+            pass
+    try:
+        import uvicorn
+    except ImportError:
+        print("error: uvicorn not installed. run: pip install scm-memory", file=sys.stderr)
+        return 1
+    print()
+    print("starting SCM demo server...")
+    uvicorn.run(
+        "src.api.main:app",
+        host=args.host,
+        port=args.port,
+        reload=args.reload,
+    )
+    return 0
+
+
+def _doctor_check(name: str, fn) -> tuple[bool, str]:
+    try:
+        return True, str(fn())
+    except Exception as exc:
+        return False, str(exc)
+
+
+def cmd_doctor(args: argparse.Namespace) -> int:
+    """Check whether this SCM install is ready for local product use."""
+    checks: list[tuple[str, bool, str]] = []
+
+    checks.append(("package_version", True, _version_string()))
+
+    def check_data_dir() -> str:
+        data_dir = _scm_data_dir()
+        probe = data_dir / ".scm-doctor-write-test"
+        probe.write_text("ok")
+        probe.unlink(missing_ok=True)
+        return str(data_dir)
+
+    checks.append(("data_dir_writable", *_doctor_check("data_dir_writable", check_data_dir)))
+
+    def check_assets() -> str:
+        import importlib.resources as resources
+
+        required = [
+            resources.files("src.core").joinpath("locales/en.json"),
+            resources.files("src.api").joinpath("static/demo.html"),
+            resources.files("src.api").joinpath("static/app.html"),
+        ]
+        missing = [str(path) for path in required if not path.is_file()]
+        if missing:
+            raise RuntimeError("missing package assets: " + ", ".join(missing))
+        return "runtime JSON and static assets present"
+
+    checks.append(("package_assets", *_doctor_check("package_assets", check_assets)))
+
+    def check_sdk() -> str:
+        from scm import SCMClient, SCMEngine
+
+        assert SCMEngine is not None
+        assert SCMClient is not None
+        return "SCMEngine and SCMClient importable"
+
+    checks.append(("python_sdk", *_doctor_check("python_sdk", check_sdk)))
+
+    def check_rest_app() -> str:
+        from src.api.main import app
+
+        assert app is not None
+        return "FastAPI app importable"
+
+    checks.append(("rest_api", *_doctor_check("rest_api", check_rest_app)))
+
+    env = {
+        "LLM_PROVIDER": _redacted_env_value("LLM_PROVIDER"),
+        "OPENAI_API_KEY": _redacted_env_value("OPENAI_API_KEY"),
+        "DEEPSEEK_API_KEY": _redacted_env_value("DEEPSEEK_API_KEY"),
+        "SCM_EMBEDDING_BACKEND": _redacted_env_value("SCM_EMBEDDING_BACKEND"),
+        "SCM_DATA_DIR": _redacted_env_value("SCM_DATA_DIR"),
+    }
+    ok = all(item[1] for item in checks)
+    if args.json:
+        print(json.dumps({
+            "ok": ok,
+            "checks": [
+                {"name": name, "ok": passed, "detail": detail}
+                for name, passed, detail in checks
+            ],
+            "environment": env,
+        }, indent=2))
+        return 0 if ok else 1
+
+    print("SCM doctor")
+    for name, passed, detail in checks:
+        mark = "ok" if passed else "fail"
+        print(f"  {mark:4} {name}: {detail}")
+    print("  env  provider config:")
+    for key, value in env.items():
+        print(f"       {key}: {value}")
+    if ok:
+        print()
+        print("SCM is ready for local plug-and-play use.")
+    return 0 if ok else 1
+
+
 def cmd_mcp(args: argparse.Namespace) -> int:
     """Run the SCM MCP server (stdio by default; for Claude Desktop / Cursor / any MCP client)."""
     if args.transport == "http":
@@ -294,18 +467,7 @@ def cmd_mcp(args: argparse.Namespace) -> int:
 
 
 def cmd_version(args: argparse.Namespace) -> int:
-    try:
-        import importlib.metadata as md
-        print(md.version("scm-memory"))
-    except Exception:
-        # Fallback to reading pyproject.
-        try:
-            import tomllib
-            here = Path(__file__).resolve().parents[2]
-            data = tomllib.loads((here / "pyproject.toml").read_text())
-            print(data["project"]["version"])
-        except Exception:
-            print("(unknown)")
+    print(_version_string())
     return 0
 
 
@@ -365,6 +527,25 @@ def build_parser() -> argparse.ArgumentParser:
     p_serve.add_argument("--port", type=int, default=8000)
     p_serve.add_argument("--reload", action="store_true")
     p_serve.set_defaults(func=cmd_serve)
+
+    p_demo = sub.add_parser(
+        "demo",
+        help="run the 60-second local lifecycle-memory demo",
+        description=(
+            "Start SCM's local product demo. Defaults to offline/hash mode "
+            "unless LLM_PROVIDER or SCM_EMBEDDING_BACKEND is already set."
+        ),
+    )
+    p_demo.add_argument("--host", default="127.0.0.1")
+    p_demo.add_argument("--port", type=int, default=8000)
+    p_demo.add_argument("--reload", action="store_true")
+    p_demo.add_argument("--open", action="store_true", help="open the demo URL in a browser")
+    p_demo.add_argument("--dry-run", action="store_true", help="print resolved demo config without starting the server")
+    p_demo.set_defaults(func=cmd_demo)
+
+    p_doctor = sub.add_parser("doctor", help="check SCM install health")
+    p_doctor.add_argument("--json", action="store_true")
+    p_doctor.set_defaults(func=cmd_doctor)
 
     p_mcp = sub.add_parser(
         "mcp",

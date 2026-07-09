@@ -14,6 +14,31 @@ This inverts the original committed sequence (Build → Paper → Publish → Pr
 
 ---
 
+## v0.9.1 — 2026-07-09
+
+**Theme: plug-and-play product front door.**
+
+### Shipped
+
+- Added `scm demo` as the 60-second local lifecycle-memory experience.
+- Added `scm doctor` for install health, package asset checks, REST import
+  checks, data-dir writability, and redacted provider diagnostics.
+- Exposed `SCMClient` from the public `scm` package.
+- Reframed README and docs around product use first: install, demo, SDK,
+  REST/MCP, then research proof.
+- Added product thesis and getting-started docs.
+- Updated publish runbook for the current PyPI/npm release path.
+- Added installed-wheel CI checks for `scm doctor` and `scm demo --dry-run`.
+
+### Verification
+
+- Python SDK five-tool tests include the public `SCMClient` export.
+- CI verifies CLI help, doctor, demo dry-run, offline quickstart, REST
+  contract, JS SDK tests, wheel resource packaging, and tracked-file secret
+  scanning.
+
+---
+
 ## v0.9.0-product-runtime — 2026-07-09
 
 **Theme: product-grade open-source runtime backed by the July SCM paper.**
