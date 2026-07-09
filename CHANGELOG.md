@@ -4,6 +4,31 @@ Format: each release lists what shipped, why it shipped, what tests verified it,
 
 ---
 
+## v0.9.2 - 2026-07-09
+
+**Theme: lifecycle behavior parity across public product surfaces.**
+
+### Shipped
+
+- Routed the Python SDK, CLI, MCP server, and demo through one lifecycle
+  engine builder, so every supported surface enables schema extraction and
+  wake summaries rather than falling back to the legacy sleep defaults.
+- Added explicit handling for "switched from X to Y" updates: former values
+  remain in the raw audit episode while the current value is the active memory
+  candidate for retrieval and version lineage.
+- Documented the optional `scm-memory[llm]` extra required for OpenAI or other
+  OpenAI-compatible providers, while preserving the no-key local first run.
+- Exposed `scm.__version__` for normal SDK version checks.
+
+### Verification
+
+- Added regression coverage for from-to contradiction detection, explicit
+  transition versioning, and SDK schema extraction after sleep.
+- Re-ran the paper's compact `gpt-5.4-mini` lifecycle scenario against an
+  installed wheel after the behavior fixes.
+
+---
+
 ## Strategic decisions
 
 ### 2026-05-04 — Paper held until product ready

@@ -16,6 +16,12 @@ def _embedding(seed: int) -> List[float]:
     return [base + ((i % 7) * 0.0001) for i in range(384)]
 
 
+def _orthogonal_embedding(axis: int) -> List[float]:
+    embedding = [0.0] * 384
+    embedding[axis] = 1.0
+    return embedding
+
+
 def _state_value(concept: Concept) -> str:
     state = concept.state
     return state.value if hasattr(state, "value") else str(state)
@@ -108,6 +114,35 @@ def test_versioned_concepts_keep_audit_chain():
         (rel.predicate.value if hasattr(rel.predicate, "value") else rel.predicate) == PredicateType.CONTRADICTS.value
         for rel in ltm.get_all_relations(include_history=True)
     )
+
+
+def test_explicit_transition_terms_supersede_the_former_value():
+    ltm = LongTermMemory(persist=False)
+    common_tags = {"session_id": "transition", "person": "user", "task": "conversation"}
+
+    old = Concept(
+        id="payments_role",
+        # Real extractors may label the former statement as an event or
+        # abstract, while the new current state is a fact.
+        type=ConceptType.EVENT,
+        description="Pat works on the payments API",
+        embedding=_orthogonal_embedding(0),
+        context_tags=dict(common_tags),
+    )
+    ltm.add_concept(old, context_tags=common_tags)
+
+    new = Concept(
+        id="fraud_role",
+        type=ConceptType.FACT,
+        description="Pat's current team is fraud",
+        embedding=_orthogonal_embedding(1),
+        context_tags={**common_tags, "_transition_old_terms": ["payments"]},
+    )
+    ltm.add_concept(new, context_tags=new.context_tags, allow_versioning=True)
+
+    assert new.version_parent == old.id
+    assert old.is_current_version is False
+    assert _state_value(old) == MemoryState.ARCHIVED.value
 
 
 def test_deep_sleep_preserves_versioned_preference_traces():

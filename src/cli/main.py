@@ -42,66 +42,16 @@ def _scm_data_dir() -> Path:
 
 def _build_engine(session_id: Optional[str] = None, profile: str = "chatbot"):
     """Construct a ChatEngine using env-configured LLM + embedding backends."""
-    # Lazy import — keeps `scm version` and `scm --help` fast.
-    from src.chat.engine import ChatEngine
-    from src.chat import engine as engine_mod
-    from src.core.encoder import MeaningEncoder
-    from src.lifecycle.curiosity import (
-        CuriosityConfig,
-        CuriosityEngine,
-        StaticDictionarySource,
-    )
-    from src.lifecycle.wake_summary import WakeSummaryBuilder
-    from src.sleep.deep_sleep import DeepSleep
-    from src.sleep.schema_extractor import SchemaExtractor, SchemaExtractorConfig
-    from src.sleep.sleep_cycle import SleepCycleOrchestrator
-
-    engine_mod.HME_ENABLED = True
-
-    # LLM extractor: heuristic if no provider configured.
-    from src.llm import OfflineLLM
-
-    llm = OfflineLLM()
-    provider = os.environ.get("LLM_PROVIDER", "").lower()
-    if provider in ("ollama", "deepseek", "openai"):
-        try:
-            from src.llm import LLMExtractor
-            llm = LLMExtractor(provider=provider)
-        except Exception as e:
-            print(f"[scm] LLM extractor unavailable ({e}); using offline heuristic.")
-
-    # Embedding backend: respects env SCM_EMBEDDING_BACKEND.
-    encoder = MeaningEncoder(llm=None if getattr(llm, "provider", None) == "offline" else llm)
-
-    deep = DeepSleep(
-        enable_synthesis=False,
-        enable_schema_extraction=True,
-        schema_extractor=SchemaExtractor(
-            config=SchemaExtractorConfig(enabled=True),
-        ),
-        enable_paraphrase=True,
-        enable_curiosity=True,
-        curiosity_engine=CuriosityEngine(
-            sources=[StaticDictionarySource({})],  # extend via SCM_CURIOSITY_DICT
-            config=CuriosityConfig(enabled=True, min_occurrences=2, max_gaps_per_cycle=3),
-        ),
-    )
-    orch = SleepCycleOrchestrator(deep_sleep=deep)
-
     sid = session_id or os.environ.get("SCM_SESSION_ID") or "cli"
-    engine = ChatEngine(
-        llm=llm,
-        encoder=encoder,
-        sleep_orchestrator=orch,
+    from src.runtime_factory import build_lifecycle_engine
+
+    return build_lifecycle_engine(
         session_id=sid,
         profile=profile,
         sandbox_mode=False,
         enable_persistence=True,
         enable_auto_sleep=False,
     )
-    # Attach a WakeSummaryBuilder so the wake-summary command works.
-    engine._wake_summary_builder = WakeSummaryBuilder(engine=engine)  # type: ignore[attr-defined]
-    return engine
 
 
 def _format_concept_counts(stats: dict) -> str:
@@ -417,6 +367,24 @@ def cmd_doctor(args: argparse.Namespace) -> int:
         return "FastAPI app importable"
 
     checks.append(("rest_api", *_doctor_check("rest_api", check_rest_app)))
+
+    def check_provider_configuration() -> str:
+        provider = os.environ.get("LLM_PROVIDER", "").strip().lower()
+        if not provider:
+            return "offline/hash mode"
+        if provider not in {"ollama", "deepseek", "openai"}:
+            raise RuntimeError(f"unsupported LLM_PROVIDER={provider!r}")
+        if provider in {"deepseek", "openai"}:
+            import importlib.util
+
+            if importlib.util.find_spec("openai") is None:
+                raise RuntimeError("install the provider extra: pip install 'scm-memory[llm]'")
+            key_env = "OPENAI_API_KEY" if provider == "openai" else "DEEPSEEK_API_KEY"
+            if not os.environ.get(key_env):
+                raise RuntimeError(f"{key_env} is required for LLM_PROVIDER={provider}")
+        return f"{provider} configured"
+
+    checks.append(("provider_configuration", *_doctor_check("provider_configuration", check_provider_configuration)))
 
     env = {
         "LLM_PROVIDER": _redacted_env_value("LLM_PROVIDER"),

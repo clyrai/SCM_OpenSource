@@ -4,6 +4,7 @@ LongTermMemory: Cortical-equivalent stable, persistent memory
 from typing import List, Optional, Dict, Tuple, Any
 import networkx as nx
 import json
+import re
 
 from .models import Concept, Relation, MemoryState, ImportanceVector, PredicateType, ConceptType
 from .database import ConceptModel, RelationModel, get_session
@@ -239,6 +240,27 @@ class LongTermMemory:
 
         return min(0.25, bonus)
 
+    @staticmethod
+    def _transition_terms(context_tags: Dict[str, Any]) -> set[str]:
+        raw_terms = context_tags.get("_transition_old_terms") or []
+        if not isinstance(raw_terms, (list, tuple, set)):
+            return set()
+        generic = {
+            "company", "department", "location", "office", "project", "role", "team",
+        }
+        return {
+            str(term).lower()
+            for term in raw_terms
+            if len(str(term)) >= 3 and str(term).lower() not in generic
+        }
+
+    @staticmethod
+    def _matches_transition_terms(concept: Concept, transition_terms: set[str]) -> bool:
+        if not transition_terms:
+            return False
+        candidate_terms = set(re.findall(r"[a-z0-9]+", (concept.description or "").lower()))
+        return bool(candidate_terms & transition_terms)
+
     def _find_version_candidate(
         self,
         concept: Concept,
@@ -263,11 +285,22 @@ class LongTermMemory:
             return None
 
         candidates: Dict[str, Tuple[Concept, float]] = {}
+        transition_terms = self._transition_terms(context_tags)
+        if transition_terms:
+            for candidate in self.get_all_concepts(
+                include_suppressed=False,
+                include_superseded=True,
+            ):
+                if self._matches_transition_terms(candidate, transition_terms):
+                    candidates[candidate.id] = (candidate, 1.0)
+
         if concept.embedding:
             for candidate in self.search_by_embedding(concept.embedding, limit=10, include_history=True):
                 score = self._concept_similarity(concept, candidate)
                 score += self._context_version_bonus(candidate, context_tags)
-                candidates[candidate.id] = (candidate, min(1.0, score))
+                existing = candidates.get(candidate.id)
+                if existing is None or score > existing[1]:
+                    candidates[candidate.id] = (candidate, min(1.0, score))
 
         for candidate in self.search_by_text(concept.description, limit=10, include_history=True):
             score = self._concept_similarity(concept, candidate)
@@ -288,7 +321,8 @@ class LongTermMemory:
             if candidate.id == concept.id:
                 continue
             candidate_type = candidate.type.value if hasattr(candidate.type, "value") else str(candidate.type)
-            if candidate_type != concept_type:
+            explicit_transition_match = self._matches_transition_terms(candidate, transition_terms)
+            if candidate_type != concept_type and not explicit_transition_match:
                 continue
             if score < similarity_threshold:
                 continue

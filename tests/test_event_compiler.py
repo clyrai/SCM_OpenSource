@@ -2,7 +2,7 @@
 
 import pytest
 
-from src.core.event_compiler import EventCompiler
+from src.core.event_compiler import EventCompiler, extract_state_transition_terms
 from src.core.models import Episode, ImportanceVector
 
 
@@ -69,6 +69,21 @@ class TestEventCompiler:
         )
         event = self.compiler.compile_episode(episode)
         assert event.is_contradiction is True
+
+    def test_from_to_transition_is_a_contradiction(self):
+        episode = Episode(
+            raw_content="I switched from the payments team to the fraud team.",
+            source="user",
+            salience_score=0.7,
+            grasp_score=0.6,
+        )
+
+        event = self.compiler.compile_episode(episode)
+        former, current = extract_state_transition_terms(episode.raw_content)
+
+        assert event.is_contradiction is True
+        assert former == ["payments"]
+        assert current == ["fraud"]
 
     def test_duplicate_detection_true_for_similar_event(self):
         e1 = self.compiler.compile_episode(

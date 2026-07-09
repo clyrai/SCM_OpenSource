@@ -264,50 +264,6 @@ class UserEnginePool:
     @staticmethod
     def _build_engine(user_id: str):
         """Build a ChatEngine using env-configured LLM + embedding backends."""
-        from src.chat.engine import ChatEngine
-        from src.chat import engine as engine_mod
-        from src.core.encoder import MeaningEncoder
-        from src.lifecycle.curiosity import (
-            CuriosityConfig,
-            CuriosityEngine,
-            StaticDictionarySource,
-        )
-        from src.lifecycle.wake_summary import WakeSummaryBuilder
-        from src.sleep.deep_sleep import DeepSleep
-        from src.sleep.schema_extractor import SchemaExtractor, SchemaExtractorConfig
-        from src.sleep.sleep_cycle import SleepCycleOrchestrator
-
-        engine_mod.HME_ENABLED = True
-
-        from src.llm import OfflineLLM
-
-        llm = OfflineLLM()
-        provider = os.environ.get("LLM_PROVIDER", "").lower()
-        if provider in ("ollama", "deepseek", "openai"):
-            try:
-                from src.llm import LLMExtractor
-                llm = LLMExtractor(provider=provider)
-            except Exception as e:
-                logger.warning(f"LLM extractor unavailable ({e}); falling back to heuristic.")
-
-        encoder = MeaningEncoder(llm=None if getattr(llm, "provider", None) == "offline" else llm)
-
-        deep = DeepSleep(
-            enable_synthesis=False,
-            enable_schema_extraction=True,
-            schema_extractor=SchemaExtractor(
-                config=SchemaExtractorConfig(enabled=True),
-            ),
-            enable_paraphrase=True,
-            enable_curiosity=True,
-            curiosity_engine=CuriosityEngine(
-                sources=[StaticDictionarySource({})],
-                config=CuriosityConfig(enabled=True, min_occurrences=2,
-                                       max_gaps_per_cycle=3),
-            ),
-        )
-        orch = SleepCycleOrchestrator(deep_sleep=deep)
-
         # IMPORTANT: sandbox_mode=True for multi-user safety.
         # The underlying sqlite_db module is a process-global singleton,
         # so persisting from multiple users in one process leaks
@@ -315,18 +271,15 @@ class UserEnginePool:
         # this). Sandbox mode keeps each engine's graph in-memory only,
         # giving clean per-user isolation. Per-user SQLite persistence
         # is a v0.2 architectural change.
-        engine = ChatEngine(
-            llm=llm,
-            encoder=encoder,
-            sleep_orchestrator=orch,
+        from src.runtime_factory import build_lifecycle_engine
+
+        return build_lifecycle_engine(
             session_id=f"mcp_{user_id}",
             profile="research",
             sandbox_mode=True,
             enable_persistence=False,
             enable_auto_sleep=False,  # we drive sleep from the sweeper instead
         )
-        engine._wake_summary_builder = WakeSummaryBuilder(engine=engine)
-        return engine
 
     def cached_summary(self, user_id: str) -> Optional[Any]:
         return self._cached_summaries.get(user_id)
