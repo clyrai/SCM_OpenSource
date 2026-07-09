@@ -1,42 +1,40 @@
 # SCM Examples
 
-Three ready-to-run scripts. Pick one based on what you want to verify.
+These examples are intentionally small and product-facing. Each one is expected
+to run from an installed `scm-memory` wheel, not only from a source checkout.
 
-| Script | What it shows | Requires |
+| Script | What it verifies | Requires |
 |---|---|---|
-| [01_quickstart.py](01_quickstart.py) | The smallest possible SCM example. Ingest, sleep, retrieve. | Nothing — runs offline. |
-| [02_wake_summary.py](02_wake_summary.py) | The killer feature. A simulated five-day persona, then the wake-summary the user would read on day 6. | Nothing — runs offline. |
-| [03_with_ollama.py](03_with_ollama.py) | The privacy-first profile (Profile B in `docs/DEPLOYMENT.md`). Real LLM extraction + real semantic embeddings, fully local. | `ollama` running with `llama3.2` and `nomic-embed-text` pulled. |
+| [01_quickstart.py](01_quickstart.py) | Offline local memory: add, search, sleep, wake summary. | Nothing. |
+| [02_rest_server.py](02_rest_server.py) | Local REST server under `/v1`: health, tools, add/search, sleep, wake summary. | `scm-memory` with server deps. |
+| [03_agent_integration.py](03_agent_integration.py) | The agent loop pattern: search before answer, add after turn, sleep between sessions. | Nothing. |
 
-## How to run
-
-From the project root, with the venv activated:
+## Run From Source
 
 ```bash
-source venv/bin/activate
 python examples/01_quickstart.py
-python examples/02_wake_summary.py
-python examples/03_with_ollama.py     # needs Ollama, see below
+python examples/02_rest_server.py
+python examples/03_agent_integration.py
 ```
 
-## Setting up Ollama for example 03
+## Run From An Installed Wheel
 
 ```bash
-# Install: https://ollama.com/download
-ollama pull llama3.2:latest
-ollama pull nomic-embed-text
-
-# Verify
-curl -s http://localhost:11434/api/tags | python3 -m json.tool | head
+python -m build --wheel
+python -m venv /tmp/scm-example
+/tmp/scm-example/bin/pip install dist/scm_memory-*.whl
+cd /tmp
+/tmp/scm-example/bin/python /path/to/SCM_OpenSource/examples/01_quickstart.py
 ```
 
-If Ollama isn't installed, example 03 still runs but falls back to heuristic
-extraction + hash embeddings, and you'll see the quality drop noticeably.
-That's the point of the example.
+Expected quickstart output includes:
 
-## After running
-
-```bash
-scm wake-summary --hours 24    # if you've installed the CLI
-scm status                     # see how many concepts / schemas formed
+```text
+search results:
+- scm helps agents remember user preferences across sessions
+wake summary:
+...
 ```
+
+The examples use `offline=True` or hash embeddings where possible, so a first
+user can verify SCM without an API key.

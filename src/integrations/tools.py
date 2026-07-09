@@ -10,7 +10,7 @@ spec all derive from this file.
 Five tools, not seven: SCM collapses what other memory layers expose as
 add / get / search / update / delete / history / users into "add" and
 "search" because the lifecycle machinery handles consolidation
-automatically; "consolidate" is exposed as a separate tool for callers
+automatically; "sleep" is exposed as a separate tool for callers
 who want to force a sleep cycle, and "wake_summary" is the user-visible
 report on what was learned during idle time — the SCM-specific hook with
 no equivalent in stateless memory libraries.
@@ -73,13 +73,33 @@ def _add_memory_handler(args: Dict[str, Any], engine: Any) -> Dict[str, Any]:
     # behavior; an aggressive default catastrophically wipes the user's
     # data when a friend briefly takes over the chat.
     replaces_prior = bool(args.get("replaces_prior"))
+    ltm = getattr(engine, "long_term_memory", None)
+    before_ids = set()
+    if ltm is not None and hasattr(ltm, "get_all_concepts"):
+        try:
+            before_ids = {getattr(c, "id", None) for c in ltm.get_all_concepts()}
+        except Exception:
+            before_ids = set()
+
     _response, meta = engine.chat(text, force_versioning=replaces_prior)
+
+    concepts_total = int(meta.get("concepts_total", 0) or 0)
+    memory_id = meta.get("last_concept_id")
+    if ltm is not None and hasattr(ltm, "get_all_concepts"):
+        try:
+            after = list(ltm.get_all_concepts())
+            concepts_total = len(after)
+            new_concepts = [c for c in after if getattr(c, "id", None) not in before_ids]
+            if new_concepts:
+                memory_id = getattr(new_concepts[-1], "id", None)
+        except Exception:
+            pass
     return {
         "ok": True,
         "user_id": user_id,
-        "concepts_added": int(meta.get("concepts_added", 0) or 0),
-        "concepts_total": int(meta.get("concepts_total", 0) or 0),
-        "memory_id": meta.get("last_concept_id"),
+        "concepts_added": int(meta.get("concepts_added", meta.get("user_concepts", 0)) or 0),
+        "concepts_total": concepts_total,
+        "memory_id": memory_id,
     }
 
 
@@ -465,7 +485,7 @@ TOOLS: List[ToolDef] = [
         ],
     ),
     ToolDef(
-        name="consolidate",
+        name="sleep",
         description=(
             "Trigger a sleep cycle to consolidate recent experiences into "
             "long-term patterns. The cycle runs schema extraction (REM-phase), "
@@ -639,7 +659,7 @@ def export_openapi_spec(server_url: str = "https://api.scm.example.com") -> Dict
                 "(attention, encoding, retrieval) plus sleep phase "
                 "(consolidation, schema extraction, knowledge-gap filling)."
             ),
-            "version": "0.1.0",
+            "version": "0.9.0",
         },
         "servers": [{"url": server_url}],
         "paths": paths,
@@ -648,6 +668,8 @@ def export_openapi_spec(server_url: str = "https://api.scm.example.com") -> Dict
 
 def get_tool(name: str) -> Optional[ToolDef]:
     """Look up a tool by name."""
+    if name == "consolidate":
+        name = "sleep"
     for t in TOOLS:
         if t.name == name:
             return t

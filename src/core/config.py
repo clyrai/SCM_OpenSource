@@ -11,7 +11,7 @@ load_dotenv()
 
 # Project paths
 PROJECT_ROOT = Path(__file__).parent.parent.parent
-DATA_DIR = Path(os.getenv("SCM_DATA_DIR", str(PROJECT_ROOT / "data"))).expanduser()
+DATA_DIR = Path(os.getenv("SCM_DATA_DIR", str(Path.home() / ".scm"))).expanduser()
 CONCEPTS_DIR = DATA_DIR / "concepts"
 EPISODES_DIR = DATA_DIR / "episodes"
 SESSIONS_DIR = DATA_DIR / "sessions"

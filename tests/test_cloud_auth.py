@@ -230,7 +230,7 @@ def test_byok_decryption_round_trip():
     # Force module-level reload so the master key gets re-read
     import importlib, src.cloud.accounts as a
     importlib.reload(a)
-    plain = "sk-some-deepseek-secret"
+    plain = "test-deepseek-token"
     enc = a._encrypt(plain)
     assert enc != plain
     dec = a._decrypt(enc)

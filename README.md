@@ -1,102 +1,161 @@
-# SCM — Sleep-Consolidated Memory
+# SCM: Sleep-Consolidated Memory
 
-> **Other memory layers store facts. SCM learns from them while you're awake.**
+SCM is a local-first lifecycle memory runtime for AI agents.
 
-[![Python 3.10+](https://img.shields.io/badge/python-3.10+-blue.svg)](https://www.python.org/downloads/)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+Most memory layers store facts and retrieve them later. SCM adds the missing
+second half of memory: while the user is away, it can consolidate, forget,
+extract schemas, preserve current facts through contradictions, and generate a
+wake summary.
 
-Your AI agent forgets everything between sessions. SCM fixes that — not by storing more facts, but by **consolidating, abstracting, and growing memory while you're away**, the way the human brain does during sleep.
+The research claim is intentionally narrow: SCM is not a universal replacement
+for retrieval systems. It is a product-grade memory runtime for agents whose
+memory must change between sessions.
 
-## The Core Claim
+- Paper: [research/SCM_Final_Paper.pdf](research/SCM_Final_Paper.pdf)
+- Reproducibility: [docs/REPRODUCIBILITY.md](docs/REPRODUCIBILITY.md)
+- Artifacts: [docs/ARTIFACTS.md](docs/ARTIFACTS.md)
+- License: [MIT](LICENSE)
 
-```
-Awake-only memory:     Disambiguation recall = 0.0    (can't tell facts from noise)
-Sleep-enabled memory:  Disambiguation recall = 0.9052 (sleep is the mechanism)
-```
+## Install
 
-This is not a retrieval improvement. This is a **different category of system**.
-
-## What It Does
-
-When you go to sleep, your brain replays the day's experiences, strengthens important connections, prunes noise, and forms new associations. SCM does the same thing:
-
-```
-You:  "I work at GreenLeaf Cafe."
-You:  "Actually, I switched to TechCorp last month."
-You:  [goes idle for 30 minutes]
-
-SCM:  [NREM] Replays both statements, strengthens TechCorp connection
-SCM:  [REM]  Generates novel associations: TechCorp → platform team → new role
-SCM:  [Forgetting] Archives GreenLeaf, preserves TechCorp as current
-SCM:  [Schema] Detects: user changes jobs periodically
-
-You:  "Where do I work?"
-SCM:  "You work at TechCorp. You switched from GreenLeaf last month."
+```bash
+python -m venv venv
+source venv/bin/activate
+pip install -e .
 ```
 
-## The Numbers
+SCM stores local runtime data in `~/.scm` by default. Override with
+`SCM_DATA_DIR=/path/to/data`.
 
-| Metric | Value | What it means |
-|--------|-------|---------------|
-| Disambiguation recall (with sleep) | **0.9052** | Sleep-enabled SCM correctly identifies facts vs noise |
-| Disambiguation recall (awake-only) | **0.0** | Without sleep, it can't distinguish them at all |
-| Noise reduction | **90.9%** | Sleep removes 90.9% of irrelevant memories |
-| One-shot recall | **1.0** | Hears a fact once, remembers it perfectly |
-| Retrieval latency | **<0.3ms** | Sub-millisecond graph retrieval |
+## 60-Second Python Quickstart
 
-## How It Works
+```python
+from scm import SCMEngine
 
-```
-┌─────────────────────────────────────────────────────────┐
-│                    WAKE PHASE                           │
-│  User Message → MeaningEncoder → ValueTagger →          │
-│  AttentionGate → Working Memory (7 items) →             │
-│  EventCompiler → AssociationBinder → Long-Term Memory   │
-└─────────────────────────────────────────────────────────┘
-                         ↓ (idle trigger)
-┌─────────────────────────────────────────────────────────┐
-│                    SLEEP PHASE                          │
-│  MicroSleep: Replay + Hebbian strengthening             │
-│  DeepSleep:  NREM consolidation + REM dreaming          │
-│  Forgetting: Prune low-value memories (90.9% noise)     │
-│  Schema:     Extract recurring patterns                 │
-│  Curiosity:  Fill knowledge gaps autonomously           │
-└─────────────────────────────────────────────────────────┘
-                         ↓ (user returns)
-┌─────────────────────────────────────────────────────────┐
-│                    WAKE SUMMARY                         │
-│  "While you were away I noticed three things:           │
-│   1. You changed jobs — I've updated your profile.      │
-│   2. Your Tuesday runs became a weekly pattern.         │
-│   3. You mentioned OAuth five times — I read up on it." │
-└─────────────────────────────────────────────────────────┘
+memory = SCMEngine(session_id="demo", sandbox=True, offline=True)
+
+memory.add_memory("My name is Saish.")
+memory.add_memory("I work on distributed systems.")
+memory.add_memory("Every Sunday I walk by the lake.")
+
+memory.sleep("deep")
+
+result = memory.search_memory("what does the user do for work?")
+for item in result["memories"]:
+    print(item["description"])
+
+print(memory.wake_summary()["narrative"])
 ```
 
-## Why This Matters
+Run the packaged example:
 
-Existing memory systems compete on **retrieval quality given a fixed snapshot of memory**. SCM competes on **how the snapshot itself improves between sessions**.
+```bash
+python examples/01_quickstart.py
+```
 
-| System | Sleep? | Forgetting? | Schema? | Idle Learning? |
-|--------|--------|-------------|---------|----------------|
-| MemGPT | ✗ | ✗ | ✗ | ✗ |
-| Mem0 | ✗ | ✗ | ✗ | ✗ |
-| WSCL | ✓ | ✗ | ✗ | ✗ |
-| **SCM** | **✓** | **✓** | **✓** | **✓** |
+## CLI
+
+```bash
+scm chat
+scm sleep --mode deep
+scm wake-summary --hours 24
+scm status
+scm export memory.json
+```
+
+## Run As A Local Memory Server
+
+```bash
+scm serve --host 127.0.0.1 --port 8000
+```
+
+Then call the universal five-tool API:
+
+```bash
+curl -s http://127.0.0.1:8000/v1/health
+
+curl -s -X POST http://127.0.0.1:8000/v1/memories \
+  -H 'Content-Type: application/json' \
+  -d '{"user_id":"demo","text":"I prefer concise technical answers."}'
+
+curl -s -X POST http://127.0.0.1:8000/v1/memories/search \
+  -H 'Content-Type: application/json' \
+  -d '{"user_id":"demo","query":"communication preferences","wait_for_pending":true}'
+```
+
+## Universal Five-Tool Contract
+
+SCM exposes the same memory contract everywhere:
+
+| Tool | Purpose |
+|---|---|
+| `add_memory` | Store a fact, event, preference, or observation. |
+| `search_memory` | Retrieve memories by associative recall. |
+| `sleep` | Force consolidation, schema extraction, adaptive forgetting, and curiosity. |
+| `wake_summary` | Report what changed while the user was away. |
+| `forget` | Suppress a specific memory by id. |
+
+`consolidate` remains a backward-compatible alias for `sleep`.
+
+Supported surfaces:
+
+- Python SDK: `from scm import SCMEngine`
+- CLI: `scm chat`, `scm sleep`, `scm wake-summary`, `scm serve`, `scm mcp`
+- REST/OpenAPI: `/v1`
+- MCP: Claude Desktop, Cursor, VS Code, custom agents
+- JavaScript SDK: `sdk/js`
+- LangChain/LangGraph adapters: `src/integrations`
+
+## MCP
+
+```bash
+scm mcp
+```
+
+For HTTP transport:
+
+```bash
+scm mcp --transport http --host 127.0.0.1 --port 8765
+```
+
+## Product And Research Paths
+
+If you want to use SCM in an application, start with:
+
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
+- [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md)
+- [examples/README.md](examples/README.md)
+
+If you want to inspect the paper evidence, start with:
+
+- [docs/PHASES.md](docs/PHASES.md)
+- [docs/REPRODUCIBILITY.md](docs/REPRODUCIBILITY.md)
+- [docs/ARTIFACTS.md](docs/ARTIFACTS.md)
+
+## What SCM Is Not
+
+SCM is not a vector database, not a chatbot UI, and not a claim that every
+memory workload is a sleep workload. Retrieval systems remain strong for fixed
+snapshot lookup. SCM targets lifecycle workloads: interference, contradiction,
+schema discovery, curiosity gaps, and wake summaries after idle time.
 
 ## Citation
 
 ```bibtex
-@article{scm2026,
-  title={SCM: Autonomous Lifelong Learning for Language Agents via Sleep-Stage Memory Consolidation},
-  author={SCM Research Team},
-  year={2026}
+@techreport{shinde2026scm,
+  title = {SCM: Lifecycle Memory for Language Agents},
+  author = {Saish Shinde},
+  institution = {Clyrai IP Studio},
+  year = {2026},
+  month = {July},
+  url = {https://github.com/clyrai/SCM_OpenSource}
 }
 ```
 
-## License
-
-MIT — see [LICENSE](LICENSE)
-
 ## Contact
 
-Saish Shinde · [blobopera@proton.me](mailto:blobopera@proton.me) · [github.com/clyrai/SCM_OpenSource](https://github.com/clyrai/SCM_OpenSource)
+Saish Shinde
+
+Clyrai IP Studio
+
+saish.shinde.jb@gmail.com

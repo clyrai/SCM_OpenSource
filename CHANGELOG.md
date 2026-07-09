@@ -14,6 +14,56 @@ This inverts the original committed sequence (Build → Paper → Publish → Pr
 
 ---
 
+## v0.9.0-product-runtime — 2026-07-09
+
+**Theme: product-grade open-source runtime backed by the July SCM paper.**
+
+This release turns the research repository into an installable local-first
+memory runtime with one public contract across Python, CLI, REST, MCP,
+JavaScript, and LangChain.
+
+### Shipped
+
+- Public README rewritten around the lifecycle-memory product thesis, the paper
+  PDF, reproducibility, and the five-tool contract.
+- New maintained docs: architecture, Phase 1-7 map, reproducibility, artifact
+  manifest, and docs index.
+- Canonical tools standardized as `add_memory`, `search_memory`, `sleep`,
+  `wake_summary`, and `forget`; `consolidate` remains a compatibility alias.
+- Python SDK exposes `SCMEngine(..., offline=True)` plus direct five-tool
+  methods for no-key local quickstarts.
+- REST `/v1` exposes `/memories/sleep` while preserving
+  `/memories/consolidate` as an alias.
+- MCP now lists `sleep` as the public manual consolidation tool and routes
+  manual sleep through the same wake-summary cache path as REST.
+- JavaScript SDK updated to version `0.9.0`, with `sleep()` as the canonical
+  method and a mocked unit smoke test.
+- Package metadata, URLs, author contact, default `SCM_DATA_DIR`, and wheel
+  resource inclusion fixed.
+- Examples replaced with guaranteed-working offline quickstart, local REST
+  server, and agent integration scripts.
+- CI now includes installed-wheel smoke tests, REST contract smoke, JS SDK
+  smoke, MCP contract smoke, and tracked-file secret scanning.
+
+### Research artifacts
+
+- Tracks `research/SCM_Final_Paper.pdf`.
+- Tracks `research/REPRODUCIBILITY_MANIFEST_2026_07_09.json`.
+- Full raw benchmark outputs are expected as GitHub Release assets:
+  `scm-alb-v02-canonical-1500.tar.gz`,
+  `scm-alb-v02-reference-4000.tar.gz`, `scm-ablation-1200.tar.gz`,
+  `scm-mem0-official-500.tar.gz`, and `scm-real-llm-openai.tar.gz`.
+
+### Verification
+
+- Focused Python SDK/REST/MCP tests pass.
+- JS SDK unit smoke passes.
+- Built wheel and sdist pass `twine check`.
+- Clean installed-wheel smoke passes from `/tmp`.
+- Release asset source folders and tracked files pass secret scans.
+
+---
+
 ## v0.7.8 — 2026-05-06
 
 **Theme: SCM Cloud foundations — multi-tenant auth, BYOK, pgvector backend, marketing site, supervisor multi-agent integration.**

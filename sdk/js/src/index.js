@@ -77,11 +77,18 @@ export class SCM {
    * Force a sleep cycle. Most callers don't need this — SCM auto-fires
    * sleep when the user has been idle past SCM_IDLE_THRESHOLD_SEC.
    */
-  async consolidate(mode = "deep") {
-    return this._post("/memories/consolidate", {
+  async sleep(mode = "deep") {
+    return this._post("/memories/sleep", {
       user_id: this.userId,
       mode,
     });
+  }
+
+  /**
+   * Backward-compatible alias for sleep().
+   */
+  async consolidate(mode = "deep") {
+    return this.sleep(mode);
   }
 
   /**

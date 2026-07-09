@@ -50,11 +50,15 @@ data/
 
 # Logs
 *.log
+*.fdb_latexmk
+*.fls
+*.synctex.gz
 nohup.out
 texput.log
 
 # Misc
 node_modules/
+tmp/
 .agents/
 .commandcode/
 .claude/
@@ -84,7 +88,6 @@ research/arxiv_submission/
 research/SCM_arXiv_Paper_v2.md
 research/SleepAI_arXiv_Paper.md
 research/SCM_Final_Paper.tex
-research/SCM_Final_Paper.pdf
 research/SCM_Final_Paper.aux
 research/SCM_Final_Paper.out
 research/SCM_Final_Paper.toc

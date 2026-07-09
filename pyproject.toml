@@ -4,20 +4,19 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "scm-memory"
-version = "0.8.0"
-description = "SCM: memory that works like yours — wake + sleep phases for AI agents."
+version = "0.9.0"
+description = "SCM: local-first lifecycle memory for AI agents — wake, sleep, consolidation, and recall."
 readme = "README.md"
 requires-python = ">=3.10"
-license = {text = "MIT"}
+license = "MIT"
 authors = [
-  {name = "Saish Shinde", email = "saish.shinde15@gmail.com"}
+  {name = "Saish Shinde", email = "saish.shinde.jb@gmail.com"}
 ]
 maintainers = [
-  {name = "Saish Shinde", email = "saish.shinde15@gmail.com"}
+  {name = "Saish Shinde", email = "saish.shinde.jb@gmail.com"}
 ]
-keywords = ["llm", "memory", "agent", "lifelong-learning", "consolidation", "sleep", "mcp", "rag", "lifelong-agent"]
+keywords = ["llm", "memory", "agent", "lifelong-learning", "consolidation", "sleep", "mcp", "rag", "agent-memory"]
 classifiers = [
-  "License :: OSI Approved :: MIT License",
   "Programming Language :: Python :: 3",
   "Programming Language :: Python :: 3.10",
   "Programming Language :: Python :: 3.11",
@@ -36,24 +35,26 @@ dependencies = [
   "sqlalchemy>=2.0",
   "rich>=13.0",
   "ollama>=0.1.0",
+  "mcp>=1.0.0",
 ]
 
 [project.optional-dependencies]
 embeddings = ["sentence-transformers>=2.2.0"]
 llm = ["openai>=1.0.0"]
 postgres = ["psycopg2-binary>=2.9", "pgvector>=0.3.0"]
-all = ["sentence-transformers>=2.2.0", "openai>=1.0.0", "ollama>=0.1.0", "psycopg2-binary>=2.9", "pgvector>=0.3.0"]
+langchain = ["langchain-core>=0.2.0", "langchain>=0.2.0"]
+all = ["sentence-transformers>=2.2.0", "openai>=1.0.0", "ollama>=0.1.0", "psycopg2-binary>=2.9", "pgvector>=0.3.0", "langchain-core>=0.2.0", "langchain>=0.2.0"]
 dev = ["pytest>=7.0", "pytest-asyncio>=0.21", "jsonschema>=4.0"]
 
 [project.scripts]
 scm = "src.cli.main:main"
 
 [project.urls]
-Homepage = "https://github.com/Saish15/sleepai"
-Documentation = "https://github.com/Saish15/sleepai/blob/main/docs/DEPLOYMENT.md"
-Paper = "https://github.com/Saish15/sleepai/blob/main/research/SCM_Final_Paper.pdf"
-Changelog = "https://github.com/Saish15/sleepai/blob/main/CHANGELOG.md"
-Issues = "https://github.com/Saish15/sleepai/issues"
+Homepage = "https://github.com/clyrai/SCM_OpenSource"
+Documentation = "https://github.com/clyrai/SCM_OpenSource/blob/main/docs/README.md"
+Paper = "https://github.com/clyrai/SCM_OpenSource/blob/main/research/SCM_Final_Paper.pdf"
+Changelog = "https://github.com/clyrai/SCM_OpenSource/blob/main/CHANGELOG.md"
+Issues = "https://github.com/clyrai/SCM_OpenSource/issues"
 
 [tool.setuptools]
 include-package-data = true
@@ -62,3 +63,6 @@ include-package-data = true
 where = ["."]
 include = ["scm*", "src*"]
 
+[tool.setuptools.package-data]
+"src.core" = ["locales/*.json"]
+"src.api" = ["static/*.html", "static/_legacy/*.html"]

@@ -10,8 +10,8 @@ Designed to behave like human memory:
   - On the next user activity, the cached wake_summary is available via
     the `wake_summary` tool and via a notification on the next add_memory
     response.
-  - `consolidate` is exposed as a manual override, but the agent doesn't
-    need to call it under normal use.
+  - `sleep` is exposed as a manual override, but the agent doesn't need
+    to call it under normal use. `consolidate` remains an accepted alias.
 
 Run as a stdio MCP server (default — works with Claude Desktop / Cursor):
 
@@ -106,7 +106,7 @@ class UserEnginePool:
         bump_activity:
             True  — this is real user activity (add_memory, search_memory),
                     so reset the user's idle timer.
-            False — this is a system / admin operation (consolidate,
+            False — this is a system / admin operation (sleep,
                     wake_summary, forget). Don't reset the timer; an
                     operator manually consolidating doesn't mean the user
                     came back.
@@ -222,8 +222,8 @@ class UserEnginePool:
     def fire_sleep_now(self, user_id: str, mode: str = "deep") -> Dict[str, Any]:
         """Public method: fire a sleep cycle and cache the wake-summary.
 
-        Used by the manual consolidate path so a programmatic consolidate
-        produces a wake-summary the same way the autonomous sweeper would.
+        Used by the manual sleep path so a programmatic sleep produces a
+        wake-summary the same way the autonomous sweeper would.
         """
         engine = self._engines.get(user_id)
         if engine is None:
@@ -279,7 +279,9 @@ class UserEnginePool:
 
         engine_mod.HME_ENABLED = True
 
-        llm = None
+        from src.llm import OfflineLLM
+
+        llm = OfflineLLM()
         provider = os.environ.get("LLM_PROVIDER", "").lower()
         if provider in ("ollama", "deepseek", "openai"):
             try:
@@ -288,7 +290,7 @@ class UserEnginePool:
             except Exception as e:
                 logger.warning(f"LLM extractor unavailable ({e}); falling back to heuristic.")
 
-        encoder = MeaningEncoder(llm=llm)
+        encoder = MeaningEncoder(llm=None if getattr(llm, "provider", None) == "offline" else llm)
 
         deep = DeepSleep(
             enable_synthesis=False,
@@ -563,7 +565,18 @@ def build_mcp_server(pool: UserEnginePool):
             }))]
 
         user_id = arguments.get("user_id") or "default"
-        engine = pool.get_or_create(user_id)
+        engine = pool.get_or_create(
+            user_id,
+            bump_activity=name in ("add_memory", "search_memory"),
+        )
+
+        if name in ("sleep", "consolidate"):
+            mode = arguments.get("mode") or "deep"
+            result = await asyncio.get_event_loop().run_in_executor(
+                None, lambda: pool.fire_sleep_now(user_id, mode=mode)
+            )
+            result["user_id"] = user_id
+            return [TextContent(type="text", text=json.dumps(result, indent=2))]
 
         # Run the (potentially blocking) handler in a thread so we don't
         # stall the MCP event loop.

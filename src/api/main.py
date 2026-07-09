@@ -1,6 +1,4 @@
-"""
-SleepAI FastAPI Main Application
-"""
+"""SCM FastAPI application."""
 from fastapi import FastAPI
 from fastapi import Request, Response
 from fastapi.middleware.cors import CORSMiddleware
@@ -49,7 +47,7 @@ async def lifespan(app: FastAPI):
     """Initialize components on startup, gracefully shut down on exit."""
     global idle_learner
 
-    print("Initializing SleepAI memory components...")
+    print("Initializing SCM memory components...")
     init_memory_components()
 
     # Phase 7: start the autonomous-learning daemon if enabled. The daemon
@@ -87,11 +85,11 @@ async def lifespan(app: FastAPI):
     else:
         print("IdleLearner disabled (set IDLE_LEARNER_ENABLED=true to enable).")
 
-    print("SleepAI ready!")
+    print("SCM ready!")
 
     yield
 
-    print("SleepAI shutting down...")
+    print("SCM shutting down...")
     if idle_learner is not None:
         idle_learner.stop()
         chat_module._idle_learner = None
@@ -99,9 +97,9 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(
-    title="SleepAI",
-    description="Brain-inspired memory system with sleep consolidation",
-    version="0.1.0",
+    title="SCM",
+    description="Local-first lifecycle memory runtime with sleep consolidation",
+    version="0.9.0",
     lifespan=lifespan
 )
 LOGGER = get_structured_logger("scm.api.main")
@@ -221,7 +219,7 @@ async def root():
         return FileResponse(landing_path, media_type="text/html")
     return {
         "name": "SCM",
-        "version": "0.7.9",
+        "version": "0.9.0",
         "status": "running",
         "description": "Memory that works like yours — wake + sleep phases for AI agents",
     }

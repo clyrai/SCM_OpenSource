@@ -11,6 +11,32 @@ import json
 import ollama
 
 
+class OfflineLLM:
+    """No-network LLM shim for local-first memory-only operation."""
+
+    provider = "offline"
+    model = "heuristic"
+
+    def _chat(self, prompt: str, num_predict: int = 512) -> str:
+        return "Stored in SCM memory."
+
+    def extract_concepts(self, text: str) -> List[Dict[str, Any]]:
+        return []
+
+
+def _is_openai_gpt5_token_model(model: Any) -> bool:
+    if not isinstance(model, str):
+        return False
+    base_model = model.lower().rsplit("/", 1)[-1]
+    return base_model == "gpt-5" or base_model.startswith("gpt-5.")
+
+
+def _token_limit_kwargs(provider: str, model: str, token_limit: int) -> Dict[str, int]:
+    if provider == "openai" and _is_openai_gpt5_token_model(model):
+        return {"max_completion_tokens": token_limit}
+    return {"max_tokens": token_limit}
+
+
 class LLMExtractor:
     """
     LLM-based concept and relation extraction.
@@ -96,7 +122,7 @@ class LLMExtractor:
             model=self.model,
             messages=[{"role": "user", "content": prompt}],
             temperature=self.temperature,
-            max_tokens=num_predict,
+            **_token_limit_kwargs(self.provider, self.model, num_predict),
         )
         choice = completion.choices[0]
         content = choice.message.content if choice.message else ""
@@ -132,8 +158,8 @@ class LLMExtractor:
                 model=self.model,
                 messages=[{"role": "user", "content": prompt}],
                 temperature=self.temperature,
-                max_tokens=512,
                 response_format={"type": "json_object"},
+                **_token_limit_kwargs(self.provider, self.model, 512),
             )
             raw = (completion.choices[0].message.content or "").strip()
             if not raw:

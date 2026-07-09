@@ -53,7 +53,7 @@ Edit `~/Library/Application Support/Claude/claude_desktop_config.json`:
 }
 ```
 
-Restart Claude Desktop. The five SCM tools (`add_memory`, `search_memory`, `consolidate`, `wake_summary`, `forget`) are now available to Claude. You can confirm by asking Claude *"What tools do you have?"*
+Restart Claude Desktop. The five SCM tools (`add_memory`, `search_memory`, `sleep`, `wake_summary`, `forget`) are now available to Claude. You can confirm by asking Claude *"What tools do you have?"*
 
 ### Cursor config
 
@@ -113,7 +113,9 @@ add_memory(text=<the fact>). Before responding to any message that might
 benefit from prior context, call search_memory(query=<the topic>) and
 incorporate the returned memories into your response.
 
-Do not call consolidate(); it fires automatically when the user is idle.
+Do not call sleep() unless you want to force a cycle immediately; it fires
+automatically when the user is idle. The older consolidate() name remains an
+alias for existing integrations.
 You may call wake_summary() if the user explicitly asks "what have you
 noticed about me?" or returns from an absence.
 ```
@@ -283,7 +285,7 @@ Key env vars (full reference in [`docs/DEPLOYMENT.md`](DEPLOYMENT.md)):
 | Variable | Default | Notes |
 |---|---|---|
 | `SCM_IDLE_THRESHOLD_SEC` | `300` | Seconds of inactivity before a sleep cycle fires |
-| `SCM_AUTO_SLEEP_DISABLE` | `0` | Set to `1` to require manual `consolidate()` calls |
+| `SCM_AUTO_SLEEP_DISABLE` | `0` | Set to `1` to require manual `sleep()` calls |
 | `LLM_PROVIDER` | (empty) | `ollama` / `deepseek` / `openai` / empty (heuristic) |
 | `SCM_EMBEDDING_BACKEND` | `sentence_transformers` | `ollama` recommended for retrieval quality |
 | `SCM_EMBEDDING_MODEL` | depends on backend | `nomic-embed-text` for ollama |

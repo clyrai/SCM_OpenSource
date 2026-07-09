@@ -84,8 +84,8 @@ In your project root:
 
 ```bash
 # .env
-DEEPSEEK_API_KEY=sk-your-deepseek-key-here
-# (optional) OPENAI_API_KEY=sk-your-openai-key-here
+DEEPSEEK_API_KEY=<your-deepseek-key>
+# (optional) OPENAI_API_KEY=<your-openai-key>
 
 SCM_EMBEDDING_BACKEND=ollama
 SCM_EMBEDDING_MODEL=nomic-embed-text

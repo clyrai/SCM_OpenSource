@@ -57,17 +57,19 @@ def _build_engine(session_id: Optional[str] = None, profile: str = "chatbot"):
     engine_mod.HME_ENABLED = True
 
     # LLM extractor: heuristic if no provider configured.
-    llm = None
+    from src.llm import OfflineLLM
+
+    llm = OfflineLLM()
     provider = os.environ.get("LLM_PROVIDER", "").lower()
     if provider in ("ollama", "deepseek", "openai"):
         try:
             from src.llm import LLMExtractor
             llm = LLMExtractor(provider=provider)
         except Exception as e:
-            print(f"[scm] LLM extractor unavailable ({e}); using heuristic.")
+            print(f"[scm] LLM extractor unavailable ({e}); using offline heuristic.")
 
     # Embedding backend: respects env SCM_EMBEDDING_BACKEND.
-    encoder = MeaningEncoder(llm=llm)
+    encoder = MeaningEncoder(llm=None if getattr(llm, "provider", None) == "offline" else llm)
 
     deep = DeepSleep(
         enable_synthesis=False,
@@ -369,7 +371,7 @@ def build_parser() -> argparse.ArgumentParser:
         help="run the MCP server (Claude Desktop, Cursor, ChatGPT-with-MCP, any MCP client)",
         description=(
             "Start the SCM MCP server, exposing five tools (add_memory, "
-            "search_memory, consolidate, wake_summary, forget) to any "
+            "search_memory, sleep, wake_summary, forget) to any "
             "MCP-compatible client. Sleep is auto-fired when a user has "
             "been idle past the threshold (default 300s)."
         ),
@@ -381,7 +383,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_mcp.add_argument("--idle-seconds", type=float, default=None,
                        help="auto-sleep idle threshold in seconds (default 300)")
     p_mcp.add_argument("--no-auto-sleep", action="store_true",
-                       help="disable autonomous sleep cycles (manual consolidate only)")
+                       help="disable autonomous sleep cycles (manual sleep only)")
     p_mcp.set_defaults(func=cmd_mcp)
 
     p_version = sub.add_parser("version", help="print version")

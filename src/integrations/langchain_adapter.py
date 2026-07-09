@@ -89,10 +89,12 @@ class SCMClient:
     add = add_memory
     search = search_memory
 
-    def consolidate(self, mode: str = "deep") -> Dict[str, Any]:
-        return self._post("/memories/consolidate", {
+    def sleep(self, mode: str = "deep") -> Dict[str, Any]:
+        return self._post("/memories/sleep", {
             "user_id": self.user_id, "mode": mode,
         })
+
+    consolidate = sleep
 
     def wake_summary(self, since_hours: float = 24.0) -> Dict[str, Any]:
         return self._get("/wake-summary", {
