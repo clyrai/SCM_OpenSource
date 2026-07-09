@@ -28,7 +28,7 @@ LangChain adapter) inject the engine factory.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Any, Callable, Dict, List, Optional
 
 
@@ -339,8 +339,8 @@ def _consolidate_handler(args: Dict[str, Any], engine: Any) -> Dict[str, Any]:
         "user_id": user_id,
         "mode": mode,
         "schemas_formed": int(stats.get("schemas_formed", 0)),
-        "concepts_consolidated": int(stats.get("concepts_consolidated", 0)),
-        "concepts_forgotten": int(stats.get("concepts_forgotten", 0)),
+        "concepts_consolidated": int(stats.get("concepts_consolidated", stats.get("consolidated", 0))),
+        "concepts_forgotten": int(stats.get("concepts_forgotten", stats.get("forgotten", 0))),
         "contradictions_resolved": int(stats.get("contradictions_resolved", 0)),
     }
 
@@ -349,7 +349,7 @@ def _wake_summary_handler(args: Dict[str, Any], engine: Any) -> Dict[str, Any]:
     """Return what the agent learned during recent idle time."""
     user_id = args.get("user_id") or "default"
     since_hours = float(args.get("since_hours") or 24.0)
-    since = datetime.utcnow() - timedelta(hours=since_hours)
+    since = datetime.now(timezone.utc) - timedelta(hours=since_hours)
 
     builder = getattr(engine, "_wake_summary_builder", None)
     if builder is None:
@@ -365,12 +365,25 @@ def _wake_summary_handler(args: Dict[str, Any], engine: Any) -> Dict[str, Any]:
         return {"ok": False, "error": str(e)}
 
     insights = getattr(summary, "insights", []) or []
+
+    def serialize_insight(insight: Any) -> Dict[str, Any]:
+        if isinstance(insight, dict):
+            return dict(insight)
+        return {
+            "type": str(getattr(insight, "insight_type", "general")),
+            "text": str(getattr(insight, "text", insight)),
+            "entities": list(getattr(insight, "entities", []) or []),
+            "confidence": float(getattr(insight, "confidence", 0.0) or 0.0),
+            "occurrence_count": int(getattr(insight, "occurrence_count", 0) or 0),
+            "source_sessions": list(getattr(insight, "source_sessions", []) or []),
+        }
+
     return {
         "ok": True,
         "user_id": user_id,
         "since": since.isoformat(),
         "narrative": getattr(summary, "narrative", "") or "",
-        "insights": [str(i) for i in insights[:20]],
+        "insights": [serialize_insight(insight) for insight in insights[:20]],
         "schemas_formed": getattr(summary, "schemas_formed_count", len(insights)),
     }
 
@@ -659,7 +672,7 @@ def export_openapi_spec(server_url: str = "https://api.scm.example.com") -> Dict
                 "(attention, encoding, retrieval) plus sleep phase "
                 "(consolidation, schema extraction, knowledge-gap filling)."
             ),
-            "version": "0.9.1",
+            "version": "0.9.2",
         },
         "servers": [{"url": server_url}],
         "paths": paths,

@@ -21,7 +21,7 @@ from ..core.encoder import MeaningEncoder
 from ..core.value_tagger import ValueTagger
 from ..core.working_memory import WorkingMemory
 from ..core.long_term_memory import LongTermMemory
-from ..core.event_compiler import EventCompiler
+from ..core.event_compiler import EventCompiler, extract_state_transition_terms
 from ..core.association_binder import AssociationBinder
 from ..sleep.sleep_cycle import SleepCycleOrchestrator
 from ..sleep.trigger import SleepTrigger
@@ -425,6 +425,8 @@ You are currently in a conversation. Here are relevant memories that might help 
         if not concepts:
             return []
 
+        transition_old_terms, transition_new_terms = extract_state_transition_terms(text)
+
         interlocutor = self._resolve_interlocutor_tag(text=text, source=source)
         task_context = "conversation"
 
@@ -438,6 +440,9 @@ You are currently in a conversation. Here are relevant memories that might help 
                 "source": source,
                 "task": task_context,
             })
+            if transition_old_terms:
+                concept.context_tags["_transition_old_terms"] = list(transition_old_terms)
+                concept.context_tags["_transition_new_terms"] = list(transition_new_terms)
 
             if self._attention_gate is not None:
                 encode_result = self._attention_gate.evaluate(
@@ -1412,6 +1417,10 @@ You are currently in a conversation. Here are relevant memories that might help 
                     'mode': mode,
                     'consolidated': cycle.memories_consolidated,
                     'forgotten': cycle.memories_forgotten,
+                    'concepts_consolidated': cycle.memories_consolidated,
+                    'concepts_forgotten': cycle.memories_forgotten,
+                    'schemas_formed': int(stats.get('schemas_formed', 0) or 0),
+                    'contradictions_resolved': int(stats.get('contradictions_resolved', 0) or 0),
                     'dreams': len(cycle.dreams_generated),
                     'dream_state': stats.get('dream_state', {}),
                     'nrem_duration': round(cycle.nrem_duration, 2),

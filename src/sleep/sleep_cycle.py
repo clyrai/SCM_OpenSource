@@ -27,7 +27,7 @@ from ..core.config import (
 from .schema_extractor import SchemaExtractor, SchemaExtractorConfig
 
 
-def _build_curiosity_engine():
+def build_configured_curiosity_engine(llm=None):
     """Construct a CuriosityEngine from env vars. Returns None when disabled."""
     if not CURIOSITY_ENGINE_ENABLED:
         return None
@@ -50,8 +50,12 @@ def _build_curiosity_engine():
         # LLM source last (autonomous knowledge, costs API tokens)
         if CURIOSITY_LLM_SOURCE_ENABLED:
             try:
-                from ..llm import LLMExtractor
-                sources.append(LLMSource(llm=LLMExtractor()))
+                extractor = llm
+                if extractor is None:
+                    from ..llm import LLMExtractor
+                    extractor = LLMExtractor()
+                if getattr(extractor, "provider", None) != "offline":
+                    sources.append(LLMSource(llm=extractor))
             except Exception:
                 pass
         if not sources:
@@ -113,7 +117,7 @@ class SleepCycleOrchestrator:
         self.rem = rem or REMDreaming()
         self.forgetting = forgetting or ForgettingModule()
         self.micro_sleep = micro_sleep or MicroSleep()
-        _curiosity = _build_curiosity_engine()
+        _curiosity = build_configured_curiosity_engine()
         self.deep_sleep = deep_sleep or DeepSleep(
             nrem=self.nrem,
             rem=self.rem,
@@ -286,6 +290,7 @@ class SleepCycleOrchestrator:
         cycle_stats['forgotten_ids'] = deep_stats.get('forgotten_ids', [])
         cycle_stats['retired_ids'] = deep_stats.get('retired_ids', [])
         cycle_stats['retired_concepts'] = deep_stats.get('retired_concepts', [])
+        cycle_stats['schemas_formed'] = int(deep_stats.get('schemas_formed', 0) or 0)
 
         # Keep legacy fields populated while routing through DeepSleep module.
         self._current_cycle.nrem_duration = total_duration * 0.7

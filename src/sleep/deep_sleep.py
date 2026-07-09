@@ -148,7 +148,14 @@ class DeepSleep:
         schema_stats: Dict[str, Any] = {}
         if self.enable_schema_extraction:
             try:
-                schemas = self.schema_extractor.extract(episodes, nrem_concepts)
+                # Schemas describe the user's memory, not repeated assistant
+                # boilerplate. Raw user episodes remain the audit substrate.
+                user_episodes = [
+                    episode
+                    for episode in episodes
+                    if getattr(episode, "source", "user") == "user"
+                ]
+                schemas = self.schema_extractor.extract(user_episodes, nrem_concepts)
                 schema_stats = dict(self.schema_extractor.last_stats)
                 for s in schemas:
                     c = s.to_concept()
@@ -214,6 +221,7 @@ class DeepSleep:
                 }
                 for c in schema_concepts
             ],
+            "schemas_formed": len(schema_concepts),
             "schema_stats": schema_stats,
             # Phase 7: curiosity engine outputs
             "curiosity_filled": [

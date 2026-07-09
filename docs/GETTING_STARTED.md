@@ -70,8 +70,16 @@ SCM does not require OpenAI for first use. Provider keys are optional quality
 upgrades and should be exported only in the shell:
 
 ```bash
+pip install "scm-memory[llm]"
 export LLM_PROVIDER=openai
 export OPENAI_API_KEY=...
+```
+
+To let sleep fill bounded curiosity gaps with that provider, opt in separately:
+
+```bash
+export CURIOSITY_ENGINE_ENABLED=true
+export CURIOSITY_LLM_SOURCE_ENABLED=true
 ```
 
 Do not pass API keys as CLI arguments and do not store them in repository files.

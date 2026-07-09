@@ -104,6 +104,28 @@ scm mcp
 
 Use it with Claude Desktop, Cursor, VS Code, or any MCP-compatible agent.
 
+## Optional Provider Quality
+
+SCM does not require a cloud key for the local-first path. When you want
+OpenAI or another OpenAI-compatible extraction provider, install the optional
+client and configure it in the shell:
+
+```bash
+pip install "scm-memory[llm]"
+export LLM_PROVIDER=openai
+export OPENAI_API_KEY=...
+```
+
+To allow bounded curiosity-gap filling during sleep, opt in separately because
+it uses the configured provider:
+
+```bash
+export CURIOSITY_ENGINE_ENABLED=true
+export CURIOSITY_LLM_SOURCE_ENABLED=true
+```
+
+Never pass a key as a CLI argument or store one in repository files.
+
 ## What SCM Is Not
 
 SCM is not a vector database wrapper, not a chatbot UI, and not a claim that

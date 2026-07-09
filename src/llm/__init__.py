@@ -10,6 +10,8 @@ import json
 
 import ollama
 
+from ..core.event_compiler import extract_state_transition_terms
+
 
 class OfflineLLM:
     """No-network LLM shim for local-first memory-only operation."""
@@ -35,6 +37,42 @@ def _token_limit_kwargs(provider: str, model: str, token_limit: int) -> Dict[str
     if provider == "openai" and _is_openai_gpt5_token_model(model):
         return {"max_completion_tokens": token_limit}
     return {"max_tokens": token_limit}
+
+
+def _normalize_transition_concepts(
+    concepts: List[Dict[str, Any]],
+    source_text: str,
+) -> List[Dict[str, Any]]:
+    """Keep former values in the raw episode, not in active current memory."""
+    former_terms, current_terms = extract_state_transition_terms(source_text)
+    if not former_terms:
+        return concepts
+
+    former = set(former_terms)
+    current = set(current_terms)
+    normalized: List[Dict[str, Any]] = []
+    has_current_state = False
+    for concept in concepts:
+        description = str(concept.get("description") or "")
+        description_terms = set(re.findall(r"[a-z0-9]+", description.lower()))
+        if description_terms & former:
+            continue
+        item = dict(concept)
+        if current and description_terms & current:
+            has_current_state = True
+            if item.get("type") in {"abstract", "event"}:
+                item["type"] = "fact"
+        normalized.append(item)
+
+    if current and not has_current_state:
+        normalized.append({
+            "type": "fact",
+            "description": f"Current state: {' '.join(current_terms)}",
+            "novelty": 0.8,
+            "emotional": 0.0,
+            "task_relevance": 0.8,
+        })
+    return normalized[:6]
 
 
 class LLMExtractor:
@@ -73,7 +111,7 @@ class LLMExtractor:
         except Exception as exc:
             raise RuntimeError(
                 f"openai package is required for provider={self.provider!r}; "
-                f"run `venv/bin/pip install openai`. Original error: {exc}"
+                f"run `pip install 'scm-memory[llm]'`. Original error: {exc}"
             )
 
         if self.provider == "deepseek":
@@ -150,6 +188,10 @@ class LLMExtractor:
             "  - novelty: 0.0–1.0 (1.0 = totally new info).\n"
             "  - emotional: −1.0–1.0 (negative = unpleasant, positive = pleasant, 0 = neutral).\n"
             "  - task_relevance: 0.0–1.0 (1.0 = highly task-relevant).\n"
+            "For a correction or state transition (for example, 'switched from X to Y'), "
+            "emit only the currently true positive state Y. Do not emit X, a prior-state "
+            "summary, or an event description that repeats X; the raw conversation is kept "
+            "separately for audit.\n"
             "Skip filler. Skip 'None'. Output up to 6 concepts.\n\n"
             f"User message: \"\"\"{text}\"\"\"\n\nRespond with JSON only."
         )
@@ -196,7 +238,7 @@ class LLMExtractor:
                     "emotional": max(-1.0, min(1.0, float(item.get("emotional", 0.0) or 0.0))),
                     "task_relevance": max(0.0, min(1.0, float(item.get("task_relevance", 0.5) or 0.5))),
                 })
-            return concepts
+            return _normalize_transition_concepts(concepts, text)
         except Exception as exc:
             print(f"[LLMExtractor] JSON extraction failed ({self.provider}): {exc}")
             return []

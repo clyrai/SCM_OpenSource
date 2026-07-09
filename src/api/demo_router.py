@@ -32,8 +32,7 @@ Sleep model (the production-correct one — no polling timer):
     "current local time" reference into the window so the next scheduler
     tick fires immediately.
 
-LLM: DeepSeek if `DEEPSEEK_API_KEY` is set, else a degraded fallback that
-echoes retrieved memories without composing a sentence.
+LLM: an explicitly configured provider, else a local offline fallback.
 """
 from __future__ import annotations
 
@@ -51,14 +50,13 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from pydantic import BaseModel, Field
 
-from ..chat.engine import ChatEngine
 from ..integrations.tools import (
     _add_memory_handler,
     _consolidate_handler,
     _search_memory_handler,
     _wake_summary_handler,
 )
-from ..lifecycle.wake_summary import WakeSummaryBuilder
+from ..runtime_factory import build_lifecycle_engine
 
 router = APIRouter(prefix="/demo", tags=["demo"])
 
@@ -144,11 +142,12 @@ class _DemoSession:
         # • sandbox_mode=True → in-memory only, no SQLite writes
         # • enable_auto_sleep=False → sleep is triggered by the scheduler
         #   thread below using the user's configured window
-        self.engine = ChatEngine(
+        self.engine = build_lifecycle_engine(
             session_id=f"demo_{slug}",
             profile="chatbot",
             enable_auto_sleep=False,
             sandbox_mode=True,
+            enable_persistence=False,
         )
         self.transcript: List[Dict[str, str]] = []  # [{user, bot, ts}]
         self.config = _SleepConfig()

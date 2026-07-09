@@ -5,8 +5,8 @@ from __future__ import annotations
 
 from typing import Any, Dict, Optional, Tuple
 
-from src.chat.engine import ChatEngine
 from src.core.profiles import list_runtime_profiles, normalize_profile_name
+from src.runtime_factory import build_lifecycle_engine
 
 
 class SCMEngine:
@@ -32,27 +32,18 @@ class SCMEngine:
         self.profile = normalize_profile_name(profile)
         self.sandbox = bool(sandbox)
         self.offline = bool(offline)
-        llm = None
-        encoder = None
-        if self.offline:
-            from src.core.encoder import MeaningEncoder
-            from src.llm import OfflineLLM
-
-            llm = OfflineLLM()
-            encoder = MeaningEncoder(llm=None, embedding_backend="hash")
-        self._engine = ChatEngine(
-            llm=llm,
-            encoder=encoder,
+        self._engine = build_lifecycle_engine(
             session_id=self.session_id,
             profile=self.profile,
             sandbox_mode=self.sandbox,
             enable_persistence=not self.sandbox,
             enable_auto_sleep=auto_sleep,
             sleep_check_interval=sleep_check_interval,
+            offline=self.offline,
         )
 
     @property
-    def engine(self) -> ChatEngine:
+    def engine(self):
         return self._engine
 
     def add_memory(

@@ -66,6 +66,20 @@ def test_sdk_offline_five_tool_contract():
     assert forgotten["ok"] is True
 
 
+def test_sdk_sleep_extracts_a_recurring_schema_offline():
+    engine = SCMEngine(session_id="sdk_schema", profile="agent", sandbox=True, offline=True)
+
+    engine.add_memory("PostgreSQL is our main database.")
+    engine.add_memory("PostgreSQL remains the main store for our product.")
+    slept = engine.sleep("deep")
+    summary = engine.wake_summary()
+
+    assert slept["schemas_formed"] >= 1
+    assert summary["schemas_formed"] >= 1
+    assert isinstance(summary["insights"][0], dict)
+    assert all("stored is a recurring topic" not in str(insight).lower() for insight in summary["insights"])
+
+
 def test_tool_exports_use_sleep_with_consolidate_alias():
     names = [tool["function"]["name"] for tool in export_all_openai()]
     assert names == ["add_memory", "search_memory", "sleep", "wake_summary", "forget"]

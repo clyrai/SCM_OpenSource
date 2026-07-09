@@ -4,7 +4,7 @@ EventCompiler: Convert episodes into structured event frames.
 from __future__ import annotations
 
 import re
-from typing import List, Optional
+from typing import List, Optional, Tuple
 
 from .models import EventSchema, Episode
 
@@ -37,6 +37,37 @@ CONTRADICTION_PATTERNS = [
     r"\bcorrection\b",
     r"\bon second thought\b",
 ]
+
+_STATE_TRANSITION_RE = re.compile(
+    r"\b(?:switch(?:ed|ing)?|change(?:d|ing)?|transition(?:ed|ing)?|"
+    r"transfer(?:red|ring)?|move[ds]?)\s+from\s+"
+    r"(?P<old>[^.!?;,]+?)\s+(?:to|into|onto)\s+(?P<new>[^.!?;,]+)",
+    flags=re.IGNORECASE,
+)
+_TRANSITION_GENERIC_TERMS = {
+    "a", "an", "at", "company", "department", "from", "in", "job",
+    "location", "office", "on", "project", "role", "team", "the", "to",
+}
+
+
+def extract_state_transition_terms(text: str) -> Tuple[List[str], List[str]]:
+    """Return distinctive former/current terms for an explicit from-to update.
+
+    The raw episode remains the audit record. These terms only help SCM stop
+    former values from remaining as active current-memory concepts.
+    """
+    match = _STATE_TRANSITION_RE.search(text or "")
+    if not match:
+        return [], []
+
+    def terms(value: str) -> List[str]:
+        return [
+            token
+            for token in re.findall(r"[a-z0-9]+", value.lower())
+            if len(token) >= 3 and token not in _TRANSITION_GENERIC_TERMS
+        ]
+
+    return terms(match.group("old")), terms(match.group("new"))
 
 
 class EventCompiler:
@@ -178,7 +209,8 @@ class EventCompiler:
 
     def _is_contradiction(self, text: str) -> bool:
         lowered = text.lower()
-        return any(re.search(pattern, lowered) for pattern in CONTRADICTION_PATTERNS)
+        former_terms, _ = extract_state_transition_terms(text)
+        return bool(former_terms) or any(re.search(pattern, lowered) for pattern in CONTRADICTION_PATTERNS)
 
     def _make_event_key(self, event: EventSchema) -> str:
         parts = [

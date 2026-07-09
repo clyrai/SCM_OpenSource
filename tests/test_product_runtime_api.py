@@ -156,5 +156,7 @@ def test_v1_rest_exposes_sleep_contract(monkeypatch):
     summary = client.get(f"/v1/wake-summary?user_id={user_id}&since_hours=24")
     assert summary.status_code == 200
     assert summary.json()["ok"] is True
+    assert isinstance(summary.json()["insights"], list)
+    assert all(isinstance(insight, dict) for insight in summary.json()["insights"])
 
     _reset_memories_pool()
