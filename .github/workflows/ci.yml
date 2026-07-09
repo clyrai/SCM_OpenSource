@@ -146,10 +146,13 @@ jobs:
           cd /tmp
           /tmp/scm-wheel/bin/python - <<'PY'
           import importlib.resources as resources
-          from scm import SCMEngine
+          from scm import SCMClient, SCMEngine
 
           assert resources.files("src.core").joinpath("locales/en.json").is_file()
           assert resources.files("src.api").joinpath("static/app.html").is_file()
+
+          client = SCMClient(user_id="wheel-smoke", base_url="http://localhost:8765/v1")
+          assert client.user_id == "wheel-smoke"
 
           engine = SCMEngine(session_id="wheel-smoke", sandbox=True, offline=True)
           added = engine.add_memory("Alice is allergic to peanuts.")
@@ -171,10 +174,14 @@ jobs:
           /tmp/scm-wheel/bin/scm --help
           /tmp/scm-wheel/bin/scm version
           /tmp/scm-wheel/bin/scm config
+          /tmp/scm-wheel/bin/scm doctor
+          /tmp/scm-wheel/bin/scm doctor --json
           /tmp/scm-wheel/bin/scm chat --help
           /tmp/scm-wheel/bin/scm sleep --help
           /tmp/scm-wheel/bin/scm wake-summary --help
           /tmp/scm-wheel/bin/scm serve --help
+          /tmp/scm-wheel/bin/scm demo --help
+          /tmp/scm-wheel/bin/scm demo --dry-run
           /tmp/scm-wheel/bin/scm mcp --help
           /tmp/scm-wheel/bin/python "$GITHUB_WORKSPACE/examples/01_quickstart.py"
 
@@ -240,3 +247,4 @@ jobs:
         run: |
           cd sdk/js
           npm test
+          npm pack --dry-run

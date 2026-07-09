@@ -99,7 +99,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(
     title="SCM",
     description="Local-first lifecycle memory runtime with sleep consolidation",
-    version="0.9.0",
+    version="0.9.1",
     lifespan=lifespan
 )
 LOGGER = get_structured_logger("scm.api.main")
@@ -219,7 +219,7 @@ async def root():
         return FileResponse(landing_path, media_type="text/html")
     return {
         "name": "SCM",
-        "version": "0.9.0",
+        "version": "0.9.1",
         "status": "running",
         "description": "Memory that works like yours — wake + sleep phases for AI agents",
     }

@@ -2,8 +2,14 @@
 
 import importlib.resources as resources
 
-from scm import SCMEngine, list_profiles
+from scm import SCMClient, SCMEngine, list_profiles
 from src.integrations.tools import export_all_openai, get_tool
+
+
+def test_public_sdk_exports_http_client():
+    client = SCMClient(user_id="alice", base_url="http://localhost:8000/v1")
+    assert client.user_id == "alice"
+    assert client.base_url == "http://localhost:8000/v1"
 
 
 def test_sdk_profiles_exposed():
