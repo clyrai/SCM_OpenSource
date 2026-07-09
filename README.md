@@ -21,11 +21,13 @@ memory must change between sessions.
 ```bash
 python -m venv venv
 source venv/bin/activate
-pip install -e .
+pip install "git+https://github.com/clyrai/SCM_OpenSource.git@v0.9.0-product-runtime"
 ```
 
 SCM stores local runtime data in `~/.scm` by default. Override with
 `SCM_DATA_DIR=/path/to/data`.
+
+For local development from a source checkout, use `pip install -e .`.
 
 ## 60-Second Python Quickstart
 
