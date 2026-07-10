@@ -56,6 +56,8 @@ python examples/01_quickstart.py
 ## CLI
 
 ```bash
+scm doctor
+scm demo
 scm chat
 scm sleep --mode deep
 scm wake-summary --hours 24
@@ -105,6 +107,19 @@ Supported surfaces:
 - MCP: Claude Desktop, Cursor, VS Code, custom agents
 - JavaScript SDK: `sdk/js`
 - LangChain/LangGraph adapters: `src/integrations`
+
+## Release Qualification
+
+Run the credential-free adversarial release gate before publishing either SDK:
+
+```bash
+venv/bin/python scripts/run_product_qualification.py
+```
+
+It runs the complete regression suite, builds and installs the wheel outside
+the repository, kills and restarts the installed server to verify durability,
+and exercises the live REST runtime through the JavaScript SDK. See
+[docs/QUALITY_GATES.md](docs/QUALITY_GATES.md) for the exact blocking contract.
 
 ## MCP
 

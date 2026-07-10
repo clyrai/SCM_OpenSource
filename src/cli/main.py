@@ -20,9 +20,11 @@ Profiles are env-driven (see docs/DEPLOYMENT.md). The CLI honours:
 from __future__ import annotations
 
 import argparse
+import importlib.resources as resources
 import json
 import os
 import sys
+import tempfile
 import textwrap
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -294,18 +296,147 @@ def cmd_mcp(args: argparse.Namespace) -> int:
 
 
 def cmd_version(args: argparse.Namespace) -> int:
-    try:
-        import importlib.metadata as md
-        print(md.version("scm-memory"))
-    except Exception:
-        # Fallback to reading pyproject.
+    from src.version import __version__
+
+    print(__version__)
+    return 0
+
+
+def cmd_doctor(args: argparse.Namespace) -> int:
+    """Run deterministic install and runtime preflight checks."""
+    from src.version import __version__
+
+    checks = []
+
+    def record(name: str, fn) -> None:
         try:
-            import tomllib
-            here = Path(__file__).resolve().parents[2]
-            data = tomllib.loads((here / "pyproject.toml").read_text())
-            print(data["project"]["version"])
-        except Exception:
-            print("(unknown)")
+            detail = fn()
+            checks.append({"name": name, "ok": True, "detail": str(detail)})
+        except Exception as exc:
+            checks.append({"name": name, "ok": False, "detail": type(exc).__name__})
+
+    def writable_data_dir() -> str:
+        target = _scm_data_dir()
+        with tempfile.NamedTemporaryFile(prefix=".scm-doctor-", dir=target, delete=True):
+            pass
+        return str(target)
+
+    def package_resources() -> str:
+        locale = resources.files("src.core").joinpath("locales/en.json")
+        demo = resources.files("src.api").joinpath("static/demo.html")
+        if not locale.is_file() or not demo.is_file():
+            raise FileNotFoundError("required package resource missing")
+        return "locale+static"
+
+    def rest_runtime() -> str:
+        from src.api.main import app
+
+        paths = set(app.openapi().get("paths", {}))
+        required = {"/v1/health", "/v1/memories", "/v1/wake-summary"}
+        if not required.issubset(paths):
+            raise RuntimeError("REST routes incomplete")
+        return "importable"
+
+    def canonical_tools() -> str:
+        from src.integrations.tools import TOOLS
+
+        names = [tool.name for tool in TOOLS]
+        expected = ["add_memory", "search_memory", "sleep", "wake_summary", "forget"]
+        if names != expected:
+            raise RuntimeError("canonical tool contract mismatch")
+        return ",".join(names)
+
+    record("version", lambda: __version__)
+    record("data_dir", writable_data_dir)
+    record("package_resources", package_resources)
+    record("rest_runtime", rest_runtime)
+    record("canonical_tools", canonical_tools)
+
+    providers = {
+        "openai": bool(os.environ.get("OPENAI_API_KEY")),
+        "deepseek": bool(os.environ.get("DEEPSEEK_API_KEY")),
+        "ollama": bool(os.environ.get("OLLAMA_BASE_URL")),
+    }
+    payload = {
+        "ok": all(check["ok"] for check in checks),
+        "version": __version__,
+        "checks": checks,
+        "optional_providers_present": providers,
+    }
+    if args.json:
+        print(json.dumps(payload, indent=2))
+    else:
+        for check in checks:
+            state = "PASS" if check["ok"] else "FAIL"
+            print(f"[{state}] {check['name']}: {check['detail']}")
+        present = [name for name, value in providers.items() if value]
+        print(f"[INFO] optional providers: {', '.join(present) if present else 'none (offline ready)'}")
+    return 0 if payload["ok"] else 1
+
+
+def _run_offline_demo(session_id: str) -> dict:
+    from scm import SCMEngine
+
+    engine = SCMEngine(
+        session_id=session_id,
+        profile="agent",
+        sandbox=True,
+        offline=True,
+    )
+    facts = [
+        "My name is Maya.",
+        "I am allergic to peanuts.",
+        "I prefer concise technical answers.",
+    ]
+    added = [engine.add_memory(fact) for fact in facts]
+    slept = engine.sleep("deep")
+    recalled = engine.search_memory("What should Maya avoid eating?")
+    summary = engine.wake_summary()
+    forgotten = engine.forget(added[-1]["memory_id"])
+    ok = (
+        all(item.get("ok") for item in added)
+        and slept.get("ok")
+        and recalled.get("ok")
+        and summary.get("ok")
+        and forgotten.get("ok")
+    )
+    return {
+        "ok": bool(ok),
+        "mode": "offline/hash",
+        "steps": ["remember", "search", "sleep", "wake_summary", "forget"],
+        "concepts_added": sum(item.get("concepts_added", 0) for item in added),
+        "retrieved_count": recalled.get("retrieved_count", 0),
+        "wake_insights": len(summary.get("insights", [])),
+    }
+
+
+def cmd_demo(args: argparse.Namespace) -> int:
+    """Run the local lifecycle demo or start its browser experience."""
+    os.environ.setdefault("LLM_PROVIDER", "")
+    os.environ.setdefault("SCM_EMBEDDING_BACKEND", "hash")
+    os.environ.setdefault("SCM_AUTO_SLEEP_DISABLE", "1")
+    if args.dry_run:
+        result = _run_offline_demo(args.session)
+        print(json.dumps(result, indent=2))
+        return 0 if result["ok"] else 1
+
+    try:
+        import uvicorn
+    except ImportError:
+        print("error: uvicorn not installed", file=sys.stderr)
+        return 1
+
+    url = f"http://{args.host}:{args.port}/demo"
+    print(f"SCM demo: {url}")
+    print(f"Data dir: {_scm_data_dir()}")
+    print("Mode: offline/hash")
+    print("Lifecycle: remember -> search -> sleep -> wake summary -> forget")
+    if not args.no_browser:
+        import threading
+        import webbrowser
+
+        threading.Timer(0.8, lambda: webbrowser.open(url)).start()
+    uvicorn.run("src.api.main:app", host=args.host, port=args.port, reload=False)
     return 0
 
 
@@ -385,6 +516,18 @@ def build_parser() -> argparse.ArgumentParser:
     p_mcp.add_argument("--no-auto-sleep", action="store_true",
                        help="disable autonomous sleep cycles (manual sleep only)")
     p_mcp.set_defaults(func=cmd_mcp)
+
+    p_demo = sub.add_parser("demo", help="run the 60-second lifecycle memory demo")
+    p_demo.add_argument("--host", default="127.0.0.1")
+    p_demo.add_argument("--port", type=int, default=8000)
+    p_demo.add_argument("--no-browser", action="store_true")
+    p_demo.add_argument("--dry-run", action="store_true",
+                        help="exercise the lifecycle without starting a server")
+    p_demo.set_defaults(func=cmd_demo)
+
+    p_doctor = sub.add_parser("doctor", help="verify package and runtime health")
+    p_doctor.add_argument("--json", action="store_true")
+    p_doctor.set_defaults(func=cmd_doctor)
 
     p_version = sub.add_parser("version", help="print version")
     p_version.set_defaults(func=cmd_version)

@@ -23,12 +23,15 @@ ChatGPT Custom GPT to give it SCM memory in 30 seconds.
 """
 from __future__ import annotations
 
+import json
 import os
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Literal, Optional
 
-from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi import APIRouter, HTTPException, Path, Query, Request
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from .mcp_server import UserEnginePool
+from .mcp_server import IngestQueueFull, UserEnginePool
+from .user_state_store import SnapshotWriteError
 from .tools import (
     TOOLS,
     export_all_anthropic,
@@ -40,6 +43,48 @@ from .tools import (
 
 
 router = APIRouter(prefix="/v1", tags=["memories"])
+
+MAX_USER_ID_CHARS = 256
+MAX_MEMORY_TEXT_CHARS = 65_536
+MAX_QUERY_CHARS = 8_192
+MAX_METADATA_BYTES = 65_536
+MAX_MEMORY_ID_CHARS = 512
+
+
+class _StrictRequest(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+        strict=True,
+        str_strip_whitespace=True,
+    )
+
+
+class AddMemoryRequest(_StrictRequest):
+    text: str = Field(min_length=1, max_length=MAX_MEMORY_TEXT_CHARS)
+    user_id: str = Field(default="default", min_length=1, max_length=MAX_USER_ID_CHARS)
+    metadata: Dict[str, Any] = Field(default_factory=dict)
+    replaces_prior: bool = False
+    sync: bool = False
+
+    @field_validator("metadata")
+    @classmethod
+    def metadata_is_bounded(cls, value: Dict[str, Any]) -> Dict[str, Any]:
+        encoded = json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        if len(encoded) > MAX_METADATA_BYTES:
+            raise ValueError(f"metadata exceeds {MAX_METADATA_BYTES} bytes")
+        return value
+
+
+class SearchMemoryRequest(_StrictRequest):
+    query: str = Field(min_length=1, max_length=MAX_QUERY_CHARS)
+    user_id: str = Field(default="default", min_length=1, max_length=MAX_USER_ID_CHARS)
+    limit: int = Field(default=5, ge=1, le=50)
+    wait_for_pending: bool = False
+
+
+class SleepRequest(_StrictRequest):
+    user_id: str = Field(default="default", min_length=1, max_length=MAX_USER_ID_CHARS)
+    mode: Literal["deep", "micro"] = "deep"
 
 
 # Module-level singleton — one engine pool per server process.
@@ -59,6 +104,15 @@ def get_pool() -> UserEnginePool:
         )
         _pool.start()
     return _pool
+
+
+def close_pool(timeout: float = 30.0) -> bool:
+    global _pool
+    pool = _pool
+    _pool = None
+    if pool is None:
+        return True
+    return pool.stop(timeout=timeout)
 
 
 def _user_id_from(payload: Dict[str, Any], header_user: Optional[str]) -> str:
@@ -117,9 +171,14 @@ def _invoke(tool_name: str, args: Dict[str, Any]) -> Dict[str, Any]:
             text = (args.get("text") or "").strip()
             if not text:
                 raise HTTPException(status_code=400, detail="'text' is required")
-            placeholder = pool.enqueue_ingest(
-                user_id, text, args.get("metadata") or {}
-            )
+            try:
+                placeholder = pool.enqueue_ingest(
+                    user_id, text, args.get("metadata") or {}
+                )
+            except IngestQueueFull as exc:
+                raise HTTPException(status_code=429, detail=str(exc)) from exc
+            except RuntimeError as exc:
+                raise HTTPException(status_code=503, detail=str(exc)) from exc
             return {
                 "ok": True,
                 "user_id": user_id,
@@ -130,12 +189,14 @@ def _invoke(tool_name: str, args: Dict[str, Any]) -> Dict[str, Any]:
             }
         # Sync path: drain queue first so we have a stable engine state,
         # then run the handler (which calls engine.chat synchronously).
-        pool.wait_for_pending(user_id, timeout=10.0)
+        if not pool.wait_for_pending(user_id, timeout=10.0):
+            raise HTTPException(status_code=503, detail="pending ingest drain timed out")
 
     # ── Special path: sleep goes through the pool's wake cache ───────────
     if tool_name in {"sleep", "consolidate"}:
         # Drain pending ingests so consolidation sees the most recent state.
-        pool.wait_for_pending(user_id, timeout=10.0)
+        if not pool.wait_for_pending(user_id, timeout=10.0):
+            raise HTTPException(status_code=503, detail="pending ingest drain timed out")
         mode = args.get("mode") or "deep"
         result = pool.fire_sleep_now(user_id, mode=mode)
         result["user_id"] = user_id
@@ -143,10 +204,18 @@ def _invoke(tool_name: str, args: Dict[str, Any]) -> Dict[str, Any]:
 
     # ── Optional: search waits for pending ingests (read-your-writes) ────
     if tool_name == "search_memory" and args.get("wait_for_pending"):
-        pool.wait_for_pending(user_id, timeout=10.0)
+        if not pool.wait_for_pending(user_id, timeout=10.0):
+            raise HTTPException(status_code=503, detail="pending ingest drain timed out")
 
-    engine = pool.get_or_create(user_id, bump_activity=bump_activity)
-    result = tool.handler(args, engine)
+    try:
+        result = pool.call_handler(
+            tool_name,
+            args,
+            tool.handler,
+            bump_activity=bump_activity,
+        )
+    except SnapshotWriteError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
 
     # Auto-surface a cached wake-summary on activity-resumption tools.
     if tool_name in _USER_ACTIVITY_TOOLS:
@@ -176,28 +245,26 @@ def _memory_lineage_for_user(user_id: str, memory_id: str) -> Dict[str, Any]:
 @router.get("/health")
 async def health() -> Dict[str, Any]:
     pool = get_pool()
+    snapshot = pool.health_snapshot()
     return {
         "ok": True,
-        "active_users": len(pool._engines),
         "auto_sleep": pool._auto_sleep,
         "idle_threshold_sec": pool._idle_threshold,
+        **snapshot,
     }
 
 
 @router.post("/memories")
-async def add_memory(payload: Dict[str, Any], request: Request) -> Dict[str, Any]:
+async def add_memory(payload: AddMemoryRequest, request: Request) -> Dict[str, Any]:
     """Add a memory. Body: {text, user_id?, metadata?}."""
-    if "text" not in payload or not payload["text"]:
-        raise HTTPException(status_code=400, detail="'text' is required")
-    return _invoke("add_memory", _namespace_for_account(request, payload))
+    args = payload.model_dump()
+    return _invoke("add_memory", _namespace_for_account(request, args))
 
 
 @router.post("/memories/search")
-async def search_memory(payload: Dict[str, Any], request: Request) -> Dict[str, Any]:
+async def search_memory(payload: SearchMemoryRequest, request: Request) -> Dict[str, Any]:
     """Search memories by associative retrieval. Body: {query, user_id?, limit?}."""
-    if "query" not in payload or not payload["query"]:
-        raise HTTPException(status_code=400, detail="'query' is required")
-    args = _namespace_for_account(request, payload)
+    args = _namespace_for_account(request, payload.model_dump())
     result = _invoke("search_memory", args)
     user_id = args.get("user_id") or "default"
     slots = get_pool().task_context_snapshot(user_id)
@@ -206,26 +273,26 @@ async def search_memory(payload: Dict[str, Any], request: Request) -> Dict[str, 
 
 
 @router.post("/memories/consolidate")
-async def consolidate(payload: Dict[str, Any], request: Request) -> Dict[str, Any]:
+async def consolidate(payload: SleepRequest, request: Request) -> Dict[str, Any]:
     """Backward-compatible alias for /v1/memories/sleep."""
-    return _invoke("consolidate", _namespace_for_account(request, payload or {}))
+    return _invoke("consolidate", _namespace_for_account(request, payload.model_dump()))
 
 
 @router.post("/memories/sleep")
-async def sleep(payload: Dict[str, Any], request: Request) -> Dict[str, Any]:
+async def sleep(payload: SleepRequest, request: Request) -> Dict[str, Any]:
     """Manually trigger a sleep cycle. Body: {user_id?, mode?}.
 
     Most callers do not need this — the auto-sleep sweeper fires it
     automatically when the user has been idle past the threshold.
     """
-    return _invoke("sleep", _namespace_for_account(request, payload or {}))
+    return _invoke("sleep", _namespace_for_account(request, payload.model_dump()))
 
 
 @router.get("/wake-summary")
 async def wake_summary(
     request: Request,
-    user_id: str = Query("default"),
-    since_hours: float = Query(24.0, ge=0.5),
+    user_id: str = Query("default", min_length=1, max_length=MAX_USER_ID_CHARS),
+    since_hours: float = Query(24.0, ge=0.5, le=8760.0),
 ) -> Dict[str, Any]:
     """Return what the agent learned during recent idle time."""
     payload = _namespace_for_account(request, {"user_id": user_id, "since_hours": since_hours})
@@ -233,7 +300,11 @@ async def wake_summary(
 
 
 @router.delete("/memories/{memory_id}")
-async def forget(memory_id: str, request: Request, user_id: str = Query("default")) -> Dict[str, Any]:
+async def forget(
+    request: Request,
+    memory_id: str = Path(..., min_length=1, max_length=MAX_MEMORY_ID_CHARS),
+    user_id: str = Query("default", min_length=1, max_length=MAX_USER_ID_CHARS),
+) -> Dict[str, Any]:
     """Remove a specific memory by id."""
     payload = _namespace_for_account(request, {"memory_id": memory_id, "user_id": user_id})
     return _invoke("forget", payload)
@@ -484,4 +555,4 @@ async def openapi_json() -> Dict[str, Any]:
     server_url = os.environ.get(
         "SCM_PUBLIC_URL", "http://localhost:8000"
     )
-    return export_openapi_spec(server_url=f"{server_url}/v1/tools")
+    return export_openapi_spec(server_url=server_url.rstrip("/"))

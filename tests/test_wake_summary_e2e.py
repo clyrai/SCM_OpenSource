@@ -10,6 +10,15 @@ import shutil
 import tempfile
 from pathlib import Path
 
+import pytest
+
+
+if os.environ.get("SCM_RUN_PAID_E2E") != "1":
+    pytest.skip(
+        "paid DeepSeek/Ollama E2E is opt-in; set SCM_RUN_PAID_E2E=1 to run it",
+        allow_module_level=True,
+    )
+
 # Force a clean data dir so we test cold-start behavior
 _DATA_DIR = tempfile.mkdtemp(prefix="scm_e2e_")
 os.environ["SCM_DATA_DIR"] = _DATA_DIR
@@ -17,11 +26,8 @@ os.environ["SCM_EMBEDDING_BACKEND"] = "ollama"
 os.environ["SCM_EMBEDDING_MODEL"] = "nomic-embed-text"
 os.environ["LLM_PROVIDER"] = "deepseek"
 
-# Make sure DeepSeek key is loaded
-from dotenv import load_dotenv
-load_dotenv()
-
-assert os.environ.get("DEEPSEEK_API_KEY"), "DEEPSEEK_API_KEY missing from .env"
+if not os.environ.get("DEEPSEEK_API_KEY"):
+    pytest.skip("SCM_RUN_PAID_E2E=1 requires DEEPSEEK_API_KEY", allow_module_level=True)
 
 print(f"=== Cold-start E2E test ===")
 print(f"Data dir: {_DATA_DIR}")

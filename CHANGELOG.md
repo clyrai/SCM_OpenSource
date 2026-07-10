@@ -4,6 +4,39 @@ Format: each release lists what shipped, why it shipped, what tests verified it,
 
 ---
 
+## v0.9.1 — 2026-07-10
+
+**Theme: adversarial product qualification and restart-safe lifecycle memory.**
+
+### Shipped
+
+- Added `scm doctor` and an offline `scm demo --dry-run` product preflight.
+- Exposed `SCMClient` from the public `scm` package.
+- Added checksummed, atomic per-user snapshots for REST/MCP engines, including
+  restart restoration and corrupt-state quarantine.
+- Made engine creation race-safe, serialized same-user operations, preserved
+  cross-user parallelism, bounded async queues, and drained accepted writes on
+  shutdown.
+- Added strict REST payload models, request-size limits, safe wildcard CORS,
+  and real OpenAPI paths for the five canonical tools.
+- Replaced unauthenticated BYOK obfuscation with versioned AES-GCM encryption
+  while retaining read compatibility for legacy ciphertext.
+- Added SQLite busy-timeout, foreign-key, WAL, and singleton initialization
+  hardening.
+- Added 46 deterministic production tests spanning abuse inputs, property
+  fuzzing, concurrency, durability, recovery, security, contract parity, and
+  bounded latency.
+- Added a full release qualification runner with clean-wheel install, server
+  kill/restart recall, and live JavaScript SDK verification.
+- Made the release workflow depend on successful qualification.
+
+### Verification
+
+- Production qualification: 45 tests pass locally.
+- Previous full-suite collection error fixed by separating a paid A/B runner
+  helper from pytest discovery.
+- No provider or package-registry credential is used by the qualification path.
+
 ## Strategic decisions
 
 ### 2026-05-04 — Paper held until product ready

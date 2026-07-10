@@ -4,7 +4,7 @@ ForgettingDynamics: adaptive memory retention, decay, and state transitions.
 from __future__ import annotations
 
 from collections import Counter
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 import math
 from typing import Dict, List, Optional, Tuple
 
@@ -94,7 +94,12 @@ class ForgettingDynamics:
         """
         Update retention, decay, and state for a batch of concepts.
         """
-        now = ensure_utc(now) or utc_now()
+        if now is None:
+            now = utc_now()
+        elif now.tzinfo is None:
+            now = now.replace(tzinfo=timezone.utc)
+        elif now.utcoffset() != timedelta(0):
+            now = now.astimezone(timezone.utc)
         conflict_pairs = conflict_pairs or []
         conflict_counts = Counter()
         for left, right in conflict_pairs:
@@ -190,8 +195,14 @@ class ForgettingDynamics:
         R = p1*Grasp + p2*Salience + p3*Rehearsal + p4*AssociationDensity
             + p5*Recency - p6*Interference
         """
-        now = ensure_utc(now) or utc_now()
-        conflict_counts = conflict_counts or Counter()
+        if now is None:
+            now = utc_now()
+        elif now.tzinfo is None:
+            now = now.replace(tzinfo=timezone.utc)
+        elif now.utcoffset() != timedelta(0):
+            now = now.astimezone(timezone.utc)
+        if conflict_counts is None:
+            conflict_counts = Counter()
 
         grasp = self._clamp(self._concept_value(concept, "grasp_score", fallback_importance=True))
         salience = self._clamp(self._concept_value(concept, "salience_score", fallback_importance=True))
@@ -256,21 +267,121 @@ class ForgettingDynamics:
                 "current_threshold": self.suppress_threshold,
             }
 
-        retentions = []
-        decays = []
-        for concept in concepts:
-            retention, _ = self.compute_retention_score(concept)
-            decays.append(self.compute_decay_lambda(concept, retention))
-            retentions.append(retention)
-
+        # This path backs health/readiness probes and can run frequently. Keep
+        # the exact retention formula, but aggregate in one pass instead of
+        # allocating per-concept Counters/lists and repeatedly normalizing the
+        # same clock value.
+        now = utc_now()
+        retention_total = 0.0
+        decay_total = 0.0
+        retentions_below_threshold = 0
         threshold = self.compute_forgetting_threshold(concepts)
-        forgettable = sum(1 for retention in retentions if retention < threshold)
+
+        grasp_weight = self.grasp_weight
+        salience_weight = self.salience_weight
+        rehearsal_weight = self.rehearsal_weight
+        association_weight = self.association_weight
+        recency_weight = self.recency_weight
+        interference_weight = self.interference_weight
+        base_decay = self.base_decay
+
+        for concept in concepts:
+            importance = getattr(concept, "importance", None)
+            importance_overall = float(importance.overall) if importance is not None else 0.5
+            rehearsal_count = getattr(concept, "rehearsal_count", 0)
+            activation_count = getattr(concept, "activation_count", 0)
+            association = max(
+                0.0,
+                min(1.0, float(getattr(concept, "association_density", 0.0))),
+            )
+            generic_trace = (
+                rehearsal_count == 0
+                and activation_count == 0
+                and association <= 0.05
+            )
+
+            raw_grasp = getattr(concept, "grasp_score", None)
+            if raw_grasp is None or (
+                abs(float(raw_grasp) - 0.5) < 1e-6 and generic_trace
+            ):
+                raw_grasp = importance_overall
+            grasp = max(0.0, min(1.0, float(raw_grasp)))
+
+            raw_salience = getattr(concept, "salience_score", None)
+            if raw_salience is None or (
+                abs(float(raw_salience) - 0.5) < 1e-6 and generic_trace
+            ):
+                raw_salience = importance_overall
+            salience = max(0.0, min(1.0, float(raw_salience)))
+            rehearsal = max(0.0, min(1.0, rehearsal_count / 8.0))
+
+            last_accessed = getattr(concept, "last_accessed", None)
+            if last_accessed:
+                if not isinstance(last_accessed, datetime):
+                    last_accessed = ensure_utc(last_accessed)
+                elif last_accessed.tzinfo is None:
+                    last_accessed = last_accessed.replace(tzinfo=timezone.utc)
+                elif last_accessed.utcoffset() != timedelta(0):
+                    last_accessed = last_accessed.astimezone(timezone.utc)
+            if not isinstance(last_accessed, datetime):
+                recency = 0.5
+            else:
+                age_hours = max(
+                    0.0,
+                    (now - last_accessed).total_seconds() / 3600.0,
+                )
+                if age_hours <= 1.0:
+                    recency = 1.0
+                elif age_hours >= 72.0:
+                    recency = 0.1
+                else:
+                    recency = max(0.0, min(1.0, 1.0 - (age_hours - 1.0) / 71.0))
+
+            state = self._state_value(concept)
+            interference = 0.0
+            if getattr(concept, "version_parent", None):
+                interference += 0.20 if not getattr(concept, "is_current_version", True) else 0.05
+            if state == MemoryState.SUPPRESSED.value:
+                interference += 0.10
+            if state == MemoryState.ARCHIVED.value:
+                interference += 0.20
+            interference = max(0.0, min(1.0, interference))
+
+            retention = max(
+                0.0,
+                min(
+                    1.0,
+                    grasp_weight * grasp
+                    + salience_weight * salience
+                    + rehearsal_weight * rehearsal
+                    + association_weight * association
+                    + recency_weight * recency
+                    - interference_weight * interference,
+                ),
+            )
+            retention_total += retention
+            if retention < threshold:
+                retentions_below_threshold += 1
+
+            is_current = getattr(concept, "is_current_version", True)
+            version_penalty = 0.15 if not is_current else 0.0
+            state_penalty = 0.10 if state == MemoryState.SUPPRESSED.value else 0.0
+            decay = base_decay * (
+                1.0
+                + (1.0 - retention) * 1.5
+                + interference * 0.8
+                + version_penalty
+                + state_penalty
+            )
+            decay_total += max(0.005, round(decay, 4))
+
+        total = len(concepts)
         return {
-            "total_concepts": len(concepts),
-            "forgettable": forgettable,
-            "preserve": len(concepts) - forgettable,
-            "avg_retention": round(sum(retentions) / len(retentions), 4),
-            "avg_decay": round(sum(decays) / len(decays), 4),
+            "total_concepts": total,
+            "forgettable": retentions_below_threshold,
+            "preserve": total - retentions_below_threshold,
+            "avg_retention": round(retention_total / total, 4),
+            "avg_decay": round(decay_total / total, 4),
             "current_threshold": threshold,
         }
 
@@ -368,7 +479,12 @@ class ForgettingDynamics:
         last_accessed = getattr(concept, "last_accessed", None)
         if not last_accessed:
             return 0.0
-        last_accessed = ensure_utc(last_accessed)
+        if not isinstance(last_accessed, datetime):
+            last_accessed = ensure_utc(last_accessed)
+        elif last_accessed.tzinfo is None:
+            last_accessed = last_accessed.replace(tzinfo=timezone.utc)
+        elif last_accessed.utcoffset() != timedelta(0):
+            last_accessed = last_accessed.astimezone(timezone.utc)
         if not isinstance(last_accessed, datetime):
             return 0.0
         return max(0.0, (now - last_accessed).total_seconds() / 3600.0)
