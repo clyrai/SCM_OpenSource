@@ -32,6 +32,7 @@ Environment:
 from __future__ import annotations
 
 import asyncio
+from contextlib import contextmanager
 import json
 import logging
 import os
@@ -40,11 +41,16 @@ import threading
 import time
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any, Callable, Dict, Iterator, Optional
 
 from .task_context import TaskContextState
+from .user_state_store import SnapshotWriteError, UserStateStore
 
 logger = logging.getLogger("scm.mcp")
+
+
+class IngestQueueFull(RuntimeError):
+    """Raised when a user exceeds the bounded async-ingest queue."""
 
 
 # ─── Per-user engine pool with auto-sleep ─────────────────────────────────
@@ -67,15 +73,31 @@ class UserEnginePool:
         sweep_interval_sec: float = 30.0,
         auto_sleep: bool = True,
         legacy_idle_mode: Optional[bool] = None,
+        persistence: Optional[bool] = None,
+        state_store: Optional[UserStateStore] = None,
+        max_pending_per_user: Optional[int] = None,
     ):
         self._engines: Dict[str, Any] = {}
         self._last_activity: Dict[str, float] = {}
         self._cached_summaries: Dict[str, Any] = {}
         self._task_context: Dict[str, TaskContextState] = {}
-        self._sleep_lock = threading.Lock()
+        self._pool_lock = threading.RLock()
+        self._operation_locks: Dict[str, threading.RLock] = {}
+        self._accepting = True
+        self._load_status: Dict[str, str] = {}
         self._idle_threshold = idle_threshold_sec
         self._sweep_interval = sweep_interval_sec
         self._auto_sleep = auto_sleep
+        if persistence is None:
+            persistence = os.environ.get("SCM_API_PERSISTENCE", "1") != "0"
+        self._state_store = state_store or UserStateStore(enabled=bool(persistence))
+        if max_pending_per_user is None:
+            max_pending_per_user = int(
+                os.environ.get("SCM_MAX_PENDING_PER_USER", "1000")
+            )
+        if max_pending_per_user < 1:
+            raise ValueError("max_pending_per_user must be >= 1")
+        self._max_pending_per_user = int(max_pending_per_user)
         # Backwards compat: when a deployment sets SCM_IDLE_THRESHOLD_SEC
         # without ever writing a per-user sleep config, keep the legacy
         # idle-timer behavior. Once the user POSTs a sleep-config, the
@@ -100,6 +122,16 @@ class UserEnginePool:
         # `wait_for_pending` can wake immediately instead of polling.
         self._pending_done = threading.Condition(self._pending_lock)
 
+    def _operation_lock_for(self, user_id: str) -> threading.RLock:
+        with self._pool_lock:
+            return self._operation_locks.setdefault(user_id, threading.RLock())
+
+    @contextmanager
+    def user_operation(self, user_id: str) -> Iterator[None]:
+        """Serialize mutations and reads for one engine without blocking others."""
+        with self._operation_lock_for(user_id):
+            yield
+
     def get_or_create(self, user_id: str, bump_activity: bool = True) -> Any:
         """Return the per-user ChatEngine, building it lazily.
 
@@ -111,20 +143,75 @@ class UserEnginePool:
                     operator manually consolidating doesn't mean the user
                     came back.
         """
-        if user_id in self._engines:
-            if bump_activity:
+        user_id = str(user_id or "default")
+        with self.user_operation(user_id):
+            with self._pool_lock:
+                engine = self._engines.get(user_id)
+            if engine is None:
+                engine = self._build_engine(user_id)
+                load_result = self._state_store.load(user_id, engine)
+                with self._pool_lock:
+                    self._engines[user_id] = engine
+                    self._load_status[user_id] = load_result.status
+                logger.info(
+                    "[scm.mcp] created engine for user_key=%s snapshot=%s",
+                    self._state_store.user_key(user_id)[:12],
+                    load_result.status,
+                )
                 self._touch(user_id)
-            return self._engines[user_id]
-        engine = self._build_engine(user_id)
-        self._engines[user_id] = engine
-        # Always bump on first creation — the engine wouldn't exist if no
-        # user activity had triggered it.
-        self._touch(user_id)
-        logger.info(f"[scm.mcp] created engine for user {user_id!r}")
-        return engine
+            elif bump_activity:
+                self._touch(user_id)
+            return engine
 
     def _touch(self, user_id: str) -> None:
-        self._last_activity[user_id] = time.time()
+        with self._pool_lock:
+            self._last_activity[user_id] = time.time()
+
+    def persist_user(self, user_id: str, engine: Optional[Any] = None) -> bool:
+        if not self._state_store.enabled:
+            return False
+        with self.user_operation(user_id):
+            if engine is None:
+                with self._pool_lock:
+                    engine = self._engines.get(user_id)
+            if engine is None:
+                return False
+            self._state_store.save(user_id, engine)
+            return True
+
+    def health_snapshot(self) -> Dict[str, Any]:
+        with self._pool_lock:
+            active_users = len(self._engines)
+            load_status = dict(self._load_status)
+            accepting = self._accepting
+        with self._pending_lock:
+            pending = sum(self._pending_count.values())
+        degraded = sum(1 for status in load_status.values() if status == "corrupt")
+        return {
+            "active_users": active_users,
+            "pending_ingests": pending,
+            "accepting": accepting,
+            "persistence": self._state_store.enabled,
+            "degraded_snapshots": degraded,
+            "status": "degraded" if degraded else "healthy",
+        }
+
+    def call_handler(
+        self,
+        tool_name: str,
+        args: Dict[str, Any],
+        handler: Callable[[Dict[str, Any], Any], Dict[str, Any]],
+        *,
+        bump_activity: bool,
+    ) -> Dict[str, Any]:
+        """Run one canonical tool against a race-free per-user engine."""
+        user_id = str(args.get("user_id") or "default")
+        with self.user_operation(user_id):
+            engine = self.get_or_create(user_id, bump_activity=bump_activity)
+            result = handler(args, engine)
+            if tool_name in {"add_memory", "forget"} and result.get("ok"):
+                self.persist_user(user_id, engine)
+            return result
 
     # ── Async ingest queue ──────────────────────────────────────────────────
 
@@ -143,29 +230,50 @@ class UserEnginePool:
         import queue as _queue
         import uuid
 
-        # Lazy-init the per-user queue + worker on first ingest.
-        if user_id not in self._ingest_queues:
-            q = _queue.Queue()
-            self._ingest_queues[user_id] = q
-            t = threading.Thread(
-                target=self._ingest_worker,
-                args=(user_id, q),
-                name=f"scm-ingest-{user_id}",
-                daemon=True,
-            )
-            t.start()
-            self._ingest_workers[user_id] = t
+        user_id = str(user_id or "default")
+        with self._pool_lock:
+            if not self._accepting:
+                raise RuntimeError("SCM engine pool is shutting down")
+            # Lazy-init the per-user queue + worker on first ingest.
+            if user_id not in self._ingest_queues:
+                q = _queue.Queue(maxsize=self._max_pending_per_user)
+                self._ingest_queues[user_id] = q
+                worker_name = self._state_store.user_key(user_id)[:12]
+                t = threading.Thread(
+                    target=self._ingest_worker,
+                    args=(user_id, q),
+                    name=f"scm-ingest-{worker_name}",
+                    daemon=True,
+                )
+                t.start()
+                self._ingest_workers[user_id] = t
+            q = self._ingest_queues[user_id]
 
         # Reserve a placeholder id; real concept id is assigned by SCM.
         placeholder = f"pending_{uuid.uuid4().hex[:12]}"
         with self._pending_lock:
+            pending = self._pending_count.get(user_id, 0)
+            if pending >= self._max_pending_per_user:
+                raise IngestQueueFull(
+                    f"pending ingest limit reached ({self._max_pending_per_user})"
+                )
             self._pending_count[user_id] = self._pending_count.get(user_id, 0) + 1
-        self._ingest_queues[user_id].put({
-            "text": text,
-            "metadata": metadata or {},
-            "placeholder": placeholder,
-            "enqueued_at": time.time(),
-        })
+        try:
+            q.put_nowait({
+                "text": text,
+                "metadata": metadata or {},
+                "placeholder": placeholder,
+                "enqueued_at": time.time(),
+            })
+        except _queue.Full as exc:
+            with self._pending_lock:
+                self._pending_count[user_id] = max(
+                    0, self._pending_count.get(user_id, 1) - 1
+                )
+                self._pending_done.notify_all()
+            raise IngestQueueFull(
+                f"pending ingest limit reached ({self._max_pending_per_user})"
+            ) from exc
         # Bump activity — async ingest IS user activity.
         self._touch(user_id)
         return placeholder
@@ -173,24 +281,28 @@ class UserEnginePool:
     def _ingest_worker(self, user_id: str, q) -> None:
         """Per-user background worker that drains the ingest queue."""
         import queue as _queue
-        while not self._stop_flag.is_set():
+        while True:
             try:
                 task = q.get(timeout=1.0)
             except _queue.Empty:
+                if self._stop_flag.is_set():
+                    break
                 continue
             if task is None:  # shutdown sentinel
+                q.task_done()
                 break
             try:
-                # Lazy-create engine on first ingest if not already.
-                engine = self._engines.get(user_id)
-                if engine is None:
-                    engine = self._build_engine(user_id)
-                    self._engines[user_id] = engine
-                    logger.info(f"[scm.mcp] created engine for user {user_id!r} (via async ingest)")
-                # The actual ingest — this is what was blocking the API path.
-                engine.chat(task["text"])
+                with self.user_operation(user_id):
+                    engine = self.get_or_create(user_id, bump_activity=False)
+                    # The actual ingest — this is what was blocking the API path.
+                    engine.chat(task["text"])
+                    self.persist_user(user_id, engine)
             except Exception as e:
-                logger.warning(f"[scm.mcp] async ingest failed for {user_id!r}: {e!r}")
+                logger.warning(
+                    "[scm.mcp] async ingest failed for user_key=%s: %s",
+                    self._state_store.user_key(user_id)[:12],
+                    type(e).__name__,
+                )
             finally:
                 q.task_done()
                 with self._pending_lock:
@@ -225,10 +337,11 @@ class UserEnginePool:
         Used by the manual sleep path so a programmatic sleep produces a
         wake-summary the same way the autonomous sweeper would.
         """
-        engine = self._engines.get(user_id)
-        if engine is None:
-            return {"ok": False, "error": f"no engine for user {user_id!r}"}
-        with self._sleep_lock:
+        with self.user_operation(user_id):
+            with self._pool_lock:
+                engine = self._engines.get(user_id)
+            if engine is None:
+                return {"ok": False, "error": "no engine for user"}
             try:
                 stats = engine.force_sleep(mode) or {}
             except Exception as e:
@@ -237,17 +350,19 @@ class UserEnginePool:
             # the right window for a manual cycle.
             try:
                 from datetime import timedelta
-                last_act = self._last_activity.get(user_id, time.time())
+                with self._pool_lock:
+                    last_act = self._last_activity.get(user_id, time.time())
                 idle_for = max(60.0, time.time() - last_act + 60.0)
                 since = datetime.now(timezone.utc) - timedelta(seconds=idle_for)
                 summary = engine._wake_summary_builder.build(since=since)
-                self._cached_summaries[user_id] = {
-                    "narrative": getattr(summary, "narrative", "") or "",
-                    "insights": [str(i) for i in (getattr(summary, "insights", []) or [])[:8]],
-                    "fired_at": datetime.now(timezone.utc).isoformat(),
-                    "trigger": "manual",
-                    "mode": mode,
-                }
+                with self._pool_lock:
+                    self._cached_summaries[user_id] = {
+                        "narrative": getattr(summary, "narrative", "") or "",
+                        "insights": [str(i) for i in (getattr(summary, "insights", []) or [])[:8]],
+                        "fired_at": datetime.now(timezone.utc).isoformat(),
+                        "trigger": "manual",
+                        "mode": mode,
+                    }
             except Exception as e:
                 logger.warning(f"wake-summary build failed for {user_id!r}: {e}")
             try:
@@ -259,6 +374,10 @@ class UserEnginePool:
                 )
             except Exception:
                 pass
+            try:
+                self.persist_user(user_id, engine)
+            except SnapshotWriteError as exc:
+                return {"ok": False, "error": str(exc)}
             return {"ok": True, **stats}
 
     @staticmethod
@@ -282,19 +401,22 @@ class UserEnginePool:
         )
 
     def cached_summary(self, user_id: str) -> Optional[Any]:
-        return self._cached_summaries.get(user_id)
+        with self._pool_lock:
+            return self._cached_summaries.get(user_id)
 
     def clear_cached_summary(self, user_id: str) -> None:
-        self._cached_summaries.pop(user_id, None)
+        with self._pool_lock:
+            self._cached_summaries.pop(user_id, None)
 
     # ─── Ephemeral task-context state ───────────────────────────────────
 
     def _task_context_for(self, user_id: str) -> TaskContextState:
-        state = self._task_context.get(user_id)
-        if state is None:
-            state = TaskContextState()
-            self._task_context[user_id] = state
-        return state
+        with self._pool_lock:
+            state = self._task_context.get(user_id)
+            if state is None:
+                state = TaskContextState()
+                self._task_context[user_id] = state
+            return state
 
     def ingest_task_message(
         self,
@@ -330,18 +452,43 @@ class UserEnginePool:
         self._sweeper.start()
         logger.info(f"[scm.mcp] idle sweeper started (threshold={self._idle_threshold}s)")
 
-    def stop(self) -> None:
+    def stop(self, timeout: float = 30.0) -> bool:
+        """Stop workers after draining accepted writes and flushing snapshots."""
+        deadline = time.monotonic() + max(0.0, timeout)
+        with self._pool_lock:
+            self._accepting = False
+            users = list(self._ingest_queues)
+
+        drained = True
+        for user_id in users:
+            remaining = max(0.0, deadline - time.monotonic())
+            if not self.wait_for_pending(user_id, timeout=remaining):
+                drained = False
+
         self._stop_flag.set()
-        # Signal each ingest worker to exit by enqueueing the sentinel.
-        for q in self._ingest_queues.values():
+        with self._pool_lock:
+            queues = list(self._ingest_queues.values())
+            workers = list(self._ingest_workers.values())
+            engines = list(self._engines.items())
+        # Signal each idle worker to exit. Accepted work is already drained.
+        for q in queues:
             try:
-                q.put(None)
+                q.put_nowait(None)
             except Exception:
                 pass
         if self._sweeper is not None:
-            self._sweeper.join(timeout=5)
-        for t in self._ingest_workers.values():
-            t.join(timeout=2)
+            self._sweeper.join(timeout=max(0.0, deadline - time.monotonic()))
+        for worker in workers:
+            worker.join(timeout=max(0.0, deadline - time.monotonic()))
+            if worker.is_alive():
+                drained = False
+
+        for user_id, engine in engines:
+            try:
+                self.persist_user(user_id, engine)
+            except Exception:
+                drained = False
+        return drained
 
     def _sweep_loop(self) -> None:
         tick = 0
@@ -375,13 +522,17 @@ class UserEnginePool:
         fired = 0
         now = time.time()
 
-        for user_id in list(self._last_activity.keys()):
+        with self._pool_lock:
+            user_ids = list(self._last_activity.keys())
+        for user_id in user_ids:
             # Already-cached + unconsumed wake summary? Don't re-fire.
-            if user_id in self._cached_summaries:
-                continue
+            with self._pool_lock:
+                if user_id in self._cached_summaries:
+                    continue
+                last_activity = self._last_activity.get(user_id, now)
             cfg = sqlite.get_user_sleep_config(user_id)
             mode = self._mode_from_cfg(cfg)
-            idle_for = max(0.0, now - self._last_activity[user_id])
+            idle_for = max(0.0, now - last_activity)
 
             if mode == "off":
                 continue
@@ -448,13 +599,16 @@ class UserEnginePool:
     def _fire_sleep_for(
         self, user_id: str, idle_for: float, scheduled: bool = False,
     ) -> None:
-        with self._sleep_lock:
-            engine = self._engines.get(user_id)
+        with self.user_operation(user_id):
+            with self._pool_lock:
+                engine = self._engines.get(user_id)
             if engine is None:
                 return
             reason = "scheduled (sleep window)" if scheduled else f"idle for {idle_for:.0f}s"
             logger.info(
-                f"[scm.mcp] firing autonomous deep-sleep for user {user_id!r} ({reason})"
+                "[scm.mcp] firing autonomous deep-sleep for user_key=%s (%s)",
+                self._state_store.user_key(user_id)[:12],
+                reason,
             )
             try:
                 engine.force_sleep("deep")
@@ -470,19 +624,31 @@ class UserEnginePool:
                 lookback_sec = 86400 if scheduled else (idle_for + 60)
                 since = datetime.now(timezone.utc) - timedelta(seconds=lookback_sec)
                 summary = engine._wake_summary_builder.build(since=since)
-                self._cached_summaries[user_id] = {
-                    "narrative": getattr(summary, "narrative", "") or "",
-                    "insights": [str(i) for i in (getattr(summary, "insights", []) or [])[:8]],
-                    "fired_at": datetime.now(timezone.utc).isoformat(),
-                    "idle_seconds": idle_for,
-                    "scheduled": scheduled,
-                }
+                with self._pool_lock:
+                    self._cached_summaries[user_id] = {
+                        "narrative": getattr(summary, "narrative", "") or "",
+                        "insights": [str(i) for i in (getattr(summary, "insights", []) or [])[:8]],
+                        "fired_at": datetime.now(timezone.utc).isoformat(),
+                        "idle_seconds": idle_for,
+                        "scheduled": scheduled,
+                    }
                 logger.info(
-                    f"[scm.mcp] wake-summary cached for {user_id!r}: "
-                    f"{len(self._cached_summaries[user_id]['insights'])} insights"
+                    "[scm.mcp] wake-summary cached for user_key=%s",
+                    self._state_store.user_key(user_id)[:12],
                 )
             except Exception as e:
-                logger.warning(f"wake-summary build failed for {user_id!r}: {e}")
+                logger.warning(
+                    "wake-summary build failed for user_key=%s: %s",
+                    self._state_store.user_key(user_id)[:12],
+                    type(e).__name__,
+                )
+            try:
+                self.persist_user(user_id, engine)
+            except Exception:
+                logger.exception(
+                    "snapshot persistence failed for user_key=%s",
+                    self._state_store.user_key(user_id)[:12],
+                )
 
 
 # ─── MCP server ───────────────────────────────────────────────────────────
@@ -518,11 +684,6 @@ def build_mcp_server(pool: UserEnginePool):
             }))]
 
         user_id = arguments.get("user_id") or "default"
-        engine = pool.get_or_create(
-            user_id,
-            bump_activity=name in ("add_memory", "search_memory"),
-        )
-
         if name in ("sleep", "consolidate"):
             mode = arguments.get("mode") or "deep"
             result = await asyncio.get_event_loop().run_in_executor(
@@ -535,7 +696,13 @@ def build_mcp_server(pool: UserEnginePool):
         # stall the MCP event loop.
         loop = asyncio.get_event_loop()
         result = await loop.run_in_executor(
-            None, lambda: tool.handler(arguments, engine)
+            None,
+            lambda: pool.call_handler(
+                name,
+                arguments,
+                tool.handler,
+                bump_activity=name in ("add_memory", "search_memory"),
+            ),
         )
 
         # Auto-surface a cached wake-summary on the next activity after idle.

@@ -31,6 +31,8 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from typing import Any, Callable, Dict, List, Optional
 
+from ..version import __version__
+
 
 # ─── Tool definitions ─────────────────────────────────────────────────────
 
@@ -411,6 +413,8 @@ def _forget_handler(args: Dict[str, Any], engine: Any) -> Dict[str, Any]:
 
 _USER_ID_FIELD = {
     "type": "string",
+    "minLength": 1,
+    "maxLength": 256,
     "description": "Stable identifier for the end-user whose memory this is. Defaults to 'default' for single-user deployments. Use a per-user value (email, account ID) for multi-user systems.",
     "default": "default",
 }
@@ -431,6 +435,8 @@ TOOLS: List[ToolDef] = [
             "properties": {
                 "text": {
                     "type": "string",
+                    "minLength": 1,
+                    "maxLength": 65536,
                     "description": "The fact or observation to remember, in natural language. Example: 'User prefers vegan food and lives in Seattle.'",
                 },
                 "user_id": _USER_ID_FIELD,
@@ -455,6 +461,7 @@ TOOLS: List[ToolDef] = [
                 },
             },
             "required": ["text"],
+            "additionalProperties": False,
         },
         handler=_add_memory_handler,
         examples=[
@@ -478,6 +485,8 @@ TOOLS: List[ToolDef] = [
             "properties": {
                 "query": {
                     "type": "string",
+                    "minLength": 1,
+                    "maxLength": 8192,
                     "description": "The question or topic to search for. Free text.",
                 },
                 "user_id": _USER_ID_FIELD,
@@ -490,6 +499,7 @@ TOOLS: List[ToolDef] = [
                 },
             },
             "required": ["query"],
+            "additionalProperties": False,
         },
         handler=_search_memory_handler,
         examples=[
@@ -520,6 +530,7 @@ TOOLS: List[ToolDef] = [
                 },
             },
             "required": [],
+            "additionalProperties": False,
         },
         handler=_consolidate_handler,
     ),
@@ -541,9 +552,11 @@ TOOLS: List[ToolDef] = [
                     "description": "How far back to summarise. 24 = since yesterday morning. 168 = past week.",
                     "default": 24.0,
                     "minimum": 0.5,
+                    "maximum": 8760.0,
                 },
             },
             "required": [],
+            "additionalProperties": False,
         },
         handler=_wake_summary_handler,
     ),
@@ -562,11 +575,14 @@ TOOLS: List[ToolDef] = [
             "properties": {
                 "memory_id": {
                     "type": "string",
+                    "minLength": 1,
+                    "maxLength": 512,
                     "description": "The id returned by a previous add_memory or search_memory call.",
                 },
                 "user_id": _USER_ID_FIELD,
             },
             "required": ["memory_id"],
+            "additionalProperties": False,
         },
         handler=_forget_handler,
     ),
@@ -612,37 +628,65 @@ def to_gemini_function(tool: ToolDef) -> Dict[str, Any]:
     }
 
 
-def to_openapi_path(tool: ToolDef, base_path: str = "/v1/tools") -> Dict[str, Any]:
+def to_openapi_path(tool: ToolDef, base_path: str = "/v1") -> Dict[str, Any]:
     """Render a ToolDef as an OpenAPI 3.1 path object.
 
     Used for ChatGPT Custom GPT 'Actions' which require an OpenAPI spec.
     """
-    return {
-        f"{base_path}/{tool.name}": {
-            "post": {
-                "operationId": tool.name,
-                "summary": tool.description,
-                "requestBody": {
-                    "required": True,
-                    "content": {
-                        "application/json": {
-                            "schema": tool.input_schema,
-                        },
-                    },
-                },
-                "responses": {
-                    "200": {
-                        "description": f"{tool.name} response",
-                        "content": {
-                            "application/json": {
-                                "schema": {"type": "object"},
-                            },
-                        },
-                    },
+    routes = {
+        "add_memory": ("post", f"{base_path}/memories"),
+        "search_memory": ("post", f"{base_path}/memories/search"),
+        "sleep": ("post", f"{base_path}/memories/sleep"),
+        "wake_summary": ("get", f"{base_path}/wake-summary"),
+        "forget": ("delete", f"{base_path}/memories/{{memory_id}}"),
+    }
+    method, path = routes[tool.name]
+    operation: Dict[str, Any] = {
+        "operationId": tool.name,
+        "summary": tool.description,
+        "responses": {
+            "200": {
+                "description": f"{tool.name} response",
+                "content": {
+                    "application/json": {"schema": {"type": "object"}},
                 },
             },
         },
     }
+    if method == "post":
+        operation["requestBody"] = {
+            "required": True,
+            "content": {
+                "application/json": {"schema": tool.input_schema},
+            },
+        }
+    elif tool.name == "wake_summary":
+        operation["parameters"] = [
+            {
+                "name": name,
+                "in": "query",
+                "required": False,
+                "schema": schema,
+            }
+            for name, schema in tool.input_schema["properties"].items()
+        ]
+    else:
+        properties = tool.input_schema["properties"]
+        operation["parameters"] = [
+            {
+                "name": "memory_id",
+                "in": "path",
+                "required": True,
+                "schema": properties["memory_id"],
+            },
+            {
+                "name": "user_id",
+                "in": "query",
+                "required": False,
+                "schema": properties["user_id"],
+            },
+        ]
+    return {path: {method: operation}}
 
 
 def export_all_openai() -> List[Dict[str, Any]]:
@@ -672,7 +716,7 @@ def export_openapi_spec(server_url: str = "https://api.scm.example.com") -> Dict
                 "(attention, encoding, retrieval) plus sleep phase "
                 "(consolidation, schema extraction, knowledge-gap filling)."
             ),
-            "version": "0.9.2",
+            "version": __version__,
         },
         "servers": [{"url": server_url}],
         "paths": paths,

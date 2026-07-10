@@ -19,6 +19,15 @@ Format: each release lists what shipped, why it shipped, what tests verified it,
 - Documented the optional `scm-memory[llm]` extra required for OpenAI or other
   OpenAI-compatible providers, while preserving the no-key local first run.
 - Exposed `scm.__version__` for normal SDK version checks.
+- Added checksummed atomic per-user REST/MCP snapshots, restart restoration,
+  corrupt-state quarantine, same-user operation serialization, bounded queues,
+  and graceful pool draining on shutdown.
+- Tightened the public API with strict request schemas, payload limits, safe
+  CORS defaults, real OpenAPI paths for the five canonical tools, and encrypted
+  BYOK storage with legacy-read compatibility.
+- Added a credential-free release qualification runner and 46 deterministic
+  production tests covering abuse inputs, concurrency, durability, recovery,
+  contract parity, security, and bounded latency.
 
 ### Verification
 
@@ -26,6 +35,8 @@ Format: each release lists what shipped, why it shipped, what tests verified it,
   transition versioning, and SDK schema extraction after sleep.
 - Re-ran the paper's compact `gpt-5.4-mini` lifecycle scenario against an
   installed wheel after the behavior fixes.
+- Full clean-wheel qualification validates the CLI, demo, REST contract,
+  server restart durability, JavaScript SDK, dependency audit, and secret scan.
 
 ---
 

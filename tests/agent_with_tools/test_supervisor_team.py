@@ -26,7 +26,13 @@ import time
 import uuid
 from typing import Annotated
 
+import pytest
 from dotenv import load_dotenv
+
+pytest.importorskip("langchain_core", reason="LangChain integration extra is not installed")
+pytest.importorskip("langchain_openai", reason="LangChain OpenAI integration is not installed")
+pytest.importorskip("langgraph", reason="LangGraph integration is not installed")
+
 load_dotenv()
 
 # Add repo root to sys.path so `src.*` imports resolve.

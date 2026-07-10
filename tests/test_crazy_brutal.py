@@ -889,11 +889,12 @@ class TestCRAZY_CornerCases(unittest.TestCase):
     def test_special_characters_in_content(self):
         """Special characters and unicode"""
         orchestrator = SleepCycleOrchestrator()
+        special_quote = '"'
 
         concepts = [Concept(
             id=f"special_c{i}",
             type=ConceptType.FACT,
-            description=f"Special chars: !@#$%^&*() 你好 😂 {'\"'} \\n\\t {i}",
+            description=f"Special chars: !@#$%^&*() 你好 😂 {special_quote} \\n\\t {i}",
             importance=ImportanceVector(),
             strength=1.0
         ) for i in range(30)]

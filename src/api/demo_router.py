@@ -56,6 +56,7 @@ from ..integrations.tools import (
     _search_memory_handler,
     _wake_summary_handler,
 )
+from ..lifecycle.wake_summary import WakeSummaryBuilder
 from ..runtime_factory import build_lifecycle_engine
 
 router = APIRouter(prefix="/demo", tags=["demo"])

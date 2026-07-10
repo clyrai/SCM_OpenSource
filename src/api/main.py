@@ -3,13 +3,14 @@ from fastapi import FastAPI
 from fastapi import Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from contextlib import asynccontextmanager
 import uvicorn
 import os
 from time import monotonic
 
 from .memory import router as memory_router, init_memory_components
+from ..integrations.memories_api import close_pool as close_memories_pool
 from ..sleep.api import router as sleep_router
 from ..api.chat import router as chat_router
 from ..api import chat as chat_module
@@ -35,6 +36,7 @@ from .observability import (
     observe_http_request,
     render_metrics_payload,
 )
+from ..version import __version__
 
 
 # Process-global so other modules (e.g. the future wake-summary endpoint) can
@@ -94,21 +96,28 @@ async def lifespan(app: FastAPI):
         idle_learner.stop()
         chat_module._idle_learner = None
         print("IdleLearner stopped cleanly.")
+    if not close_memories_pool(timeout=30.0):
+        print("SCM memory pool shutdown exceeded its drain deadline.")
 
 
 app = FastAPI(
     title="SCM",
     description="Local-first lifecycle memory runtime with sleep consolidation",
-    version="0.9.2",
+    version=__version__,
     lifespan=lifespan
 )
 LOGGER = get_structured_logger("scm.api.main")
 
-# CORS middleware
+_cors_origins = [
+    item.strip()
+    for item in os.environ.get("SCM_CORS_ORIGINS", "*").split(",")
+    if item.strip()
+] or ["*"]
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
+    allow_origins=_cors_origins,
+    allow_credentials="*" not in _cors_origins,
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -157,6 +166,19 @@ app.include_router(community_chat_router)
 
 @app.middleware("http")
 async def observability_middleware(request: Request, call_next):
+    max_request_bytes = int(os.environ.get("SCM_MAX_REQUEST_BYTES", "1048576"))
+    content_length = request.headers.get("content-length")
+    if content_length:
+        try:
+            if int(content_length) > max_request_bytes:
+                return JSONResponse(
+                    {"error": "request body too large", "max_bytes": max_request_bytes},
+                    status_code=413,
+                )
+        except ValueError:
+            return JSONResponse(
+                {"error": "invalid Content-Length header"}, status_code=400
+            )
     start = monotonic()
     route = request.scope.get("route")
     path = getattr(route, "path", request.url.path)
@@ -219,7 +241,7 @@ async def root():
         return FileResponse(landing_path, media_type="text/html")
     return {
         "name": "SCM",
-        "version": "0.9.2",
+        "version": __version__,
         "status": "running",
         "description": "Memory that works like yours — wake + sleep phases for AI agents",
     }

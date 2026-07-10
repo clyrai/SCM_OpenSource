@@ -1,108 +1,90 @@
-# Publish Runbook
+# Publishing SCM
 
-This runbook publishes the Python and JavaScript product packages after CI and
-fresh-install smoke tests pass.
+SCM publishes only from a clean release commit after the product qualification
+report says `ready_for_release: true`. Registry credentials must never be
+passed as CLI arguments, committed to the repository, pasted into chat, or
+included in screenshots.
 
-## Current Package Targets
+## Target Version
 
-| Registry | Package | Target version |
+| Registry | Package | Version |
 |---|---|---|
-| PyPI | `scm-memory` | `0.9.1` |
-| npm | `scm-memory` | `0.9.1` |
+| PyPI | `scm-memory` | `0.9.2` |
+| npm | `scm-memory` | `0.9.2` |
 
-Never publish a version until the branch has passed CI, installed-wheel smoke,
-REST smoke, JS tests, and tracked-file secret scan.
+The following values must match before a tag is created:
+
+- `pyproject.toml`
+- `sdk/js/package.json`
+- `src/version.py`
+- `CHANGELOG.md`
+- Git tag `v0.9.2`
+
+## Qualification Gate
+
+```bash
+venv/bin/python scripts/run_product_qualification.py \
+  --output /tmp/scm-v0.9.2-qualification.json
+```
+
+Do not publish if this exits nonzero, reports blockers, or skips a required
+step. The gate runs the full test suite, builds wheel and sdist artifacts,
+installs the wheel in a clean environment, verifies server-restart durability,
+exercises the live JavaScript SDK, audits dependencies, and scans tracked
+files for secrets.
 
 ## PyPI
 
-The GitHub workflow is manual because trusted publishing must match:
+The release workflow uses PyPI trusted publishing. Configure PyPI to trust:
 
 - repository: `clyrai/SCM_OpenSource`
 - workflow: `.github/workflows/release.yml`
 - environment: `pypi-release`
 
-If trusted publishing is configured, run the manual workflow for the target
-tag/version. If using local `twine`, keep the token outside the repo.
-
-Local verification before upload:
+After the merged release commit passes qualification and CI:
 
 ```bash
-rm -rf dist build *.egg-info
-python -m build --wheel --sdist
-twine check dist/*
-
-rm -rf /tmp/scm-pypi-smoke
-python -m venv /tmp/scm-pypi-smoke
-/tmp/scm-pypi-smoke/bin/pip install dist/scm_memory-*.whl
-cd /tmp
-/tmp/scm-pypi-smoke/bin/scm doctor
-/tmp/scm-pypi-smoke/bin/scm demo --dry-run
-/tmp/scm-pypi-smoke/bin/python - <<'PY'
-from scm import SCMClient, SCMEngine
-engine = SCMEngine(session_id="publish-smoke", sandbox=True, offline=True)
-assert engine.add_memory("Alice is allergic to peanuts.")["ok"]
-assert engine.search_memory("what should Alice avoid?")["ok"]
-assert SCMClient(user_id="publish-smoke").user_id == "publish-smoke"
-PY
+git tag v0.9.2
+git push public v0.9.2
 ```
 
-Publish only after the smoke passes:
+The tag workflow reruns qualification, validates tag/version parity, builds
+fresh artifacts, runs `twine check`, and publishes only after those gates pass.
+
+Verify the registry package from a new environment:
 
 ```bash
-twine upload dist/*
-```
-
-Verify from the registry:
-
-```bash
-rm -rf /tmp/scm-registry-smoke
-python -m venv /tmp/scm-registry-smoke
-/tmp/scm-registry-smoke/bin/pip install scm-memory==0.9.1
-/tmp/scm-registry-smoke/bin/scm doctor
+python3 -m venv /tmp/scm-pypi-check
+/tmp/scm-pypi-check/bin/pip install scm-memory==0.9.2
+SCM_DATA_DIR=/tmp/scm-pypi-data /tmp/scm-pypi-check/bin/scm doctor
+SCM_DATA_DIR=/tmp/scm-pypi-data /tmp/scm-pypi-check/bin/scm demo --dry-run
 ```
 
 ## npm
 
-First verify the package contents:
+Before publishing the JavaScript SDK from the same release commit:
 
 ```bash
 cd sdk/js
 npm test
-npm pack --dry-run
-```
-
-Publish:
-
-```bash
+npm pack --dry-run --json
 npm publish --access=public
 ```
 
-Verify:
+Verify it independently:
 
 ```bash
-rm -rf /tmp/scm-npm-smoke
-mkdir -p /tmp/scm-npm-smoke
-cd /tmp/scm-npm-smoke
+mkdir -p /tmp/scm-npm-check
+cd /tmp/scm-npm-check
 npm init -y
-npm install scm-memory
-node --input-type=module -e 'import { SCM } from "scm-memory"; console.log(new SCM({ userId: "smoke" }).userId)'
+npm install scm-memory@0.9.2
+node --input-type=module -e \
+  "import { SCM } from 'scm-memory'; console.log(new SCM().baseUrl)"
 ```
 
-## Release Checklist
+## Incident Rule
 
-- [ ] Version bumped in `pyproject.toml`.
-- [ ] Version bumped in `sdk/js/package.json`.
-- [ ] CHANGELOG entry added.
-- [ ] `git diff --check` passes.
-- [ ] Focused Python tests pass.
-- [ ] Wheel and sdist build.
-- [ ] Installed-wheel smoke passes outside the repo.
-- [ ] REST five-tool smoke passes.
-- [ ] JS tests and `npm pack --dry-run` pass.
-- [ ] Tracked-file secret scan passes.
-- [ ] GitHub release/tag created.
-- [ ] PyPI package installed from registry.
-- [ ] npm package installed from registry.
-
-The paper push remains gated until the product front door, install paths, and
-demo flow are real.
+If a credential appears outside its intended secret store, revoke it before
+attempting a release. A published package version cannot be overwritten; yank
+or deprecate it, increment the patch version, rerun qualification, and publish
+the corrected build.
