@@ -62,9 +62,6 @@ def _add_memory_handler(args: Dict[str, Any], engine: Any) -> Dict[str, Any]:
         return {"ok": False, "error": "text is required"}
     user_id = args.get("user_id") or "default"
 
-    # ChatEngine.chat ingests + retrieves + (optionally) generates. We
-    # discard the response and return only memory metadata.
-    #
     # `replaces_prior=True` (caller-supplied) flips on contradiction
     # versioning: any same-type, semantically-similar concept already in
     # memory will be SUPERSEDED. Caller is responsible for setting this
@@ -83,7 +80,15 @@ def _add_memory_handler(args: Dict[str, Any], engine: Any) -> Dict[str, Any]:
         except Exception:
             before_ids = set()
 
-    _response, meta = engine.chat(text, force_versioning=replaces_prior)
+    ingest = getattr(engine, "ingest_memory", None)
+    if callable(ingest):
+        meta = ingest(
+            text,
+            force_versioning=replaces_prior,
+            metadata=args.get("metadata") or {},
+        )
+    else:
+        _response, meta = engine.chat(text, force_versioning=replaces_prior)
 
     concepts_total = int(meta.get("concepts_total", 0) or 0)
     memory_id = meta.get("last_concept_id")

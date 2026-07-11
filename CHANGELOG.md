@@ -4,6 +4,25 @@ Format: each release lists what shipped, why it shipped, what tests verified it,
 
 ---
 
+## v1.0.0 - 2026-07-11
+
+**Theme: embedded lifecycle memory for Python and LangChain agents.**
+
+- Added `SCM`, the URL-free Python runtime backed by isolated per-user engines.
+- Added LangChain 1.x middleware and `create_scm_agent` with automatic recall,
+  durable message capture, bounded wake context, and exactly five tools.
+- Added lifecycle snapshot v2 with atomic local persistence, optional
+  encryption, corruption recovery, idempotency, and PostgreSQL coordination.
+- Added per-user export, import, hard deletion, process locks, and sleep leases.
+- Kept REST, MCP, `SCMEngine`, and the JavaScript REST client compatible as
+  advanced and remote surfaces.
+
+### Verification
+
+- Embedded direct API and LangChain tests run without an SCM server or URL.
+- Local recovery and real PostgreSQL multi-process tests cover lifecycle state,
+  concurrent writes, and exclusive sleep leases.
+
 ## v0.9.2 - 2026-07-09
 
 **Theme: lifecycle behavior parity across public product surfaces.**

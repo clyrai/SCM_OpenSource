@@ -2,12 +2,14 @@ from __future__ import annotations
 
 import threading
 import time
+import multiprocessing
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
 from src.integrations.mcp_server import IngestQueueFull, UserEnginePool
 from src.integrations.user_state_store import UserStateStore
+from scm import SCM
 
 
 pytestmark = [pytest.mark.production, pytest.mark.load]
@@ -37,6 +39,14 @@ class CountingEngine:
         with self._lock:
             self.calls = list(payload.get("calls", []))
         return {"concepts_imported": len(self.calls)}
+
+
+def _embedded_process_write(data_dir: str, index: int) -> None:
+    memory = SCM(user_id="shared-process-user", data_dir=data_dir, auto_sleep=False)
+    try:
+        memory.add_memory(f"Process fact {index} uses marker-{index}.")
+    finally:
+        memory.close()
 
 
 def _pool(tmp_path, **kwargs) -> UserEnginePool:
@@ -150,3 +160,27 @@ def test_pool_rejects_writes_after_shutdown(tmp_path):
     assert pool.stop(timeout=1.0) is True
     with pytest.raises(RuntimeError, match="shutting down"):
         pool.enqueue_ingest("late", "must not be accepted")
+
+
+def test_local_embedded_same_user_writes_survive_multiple_processes(tmp_path):
+    context = multiprocessing.get_context("spawn")
+    processes = [
+        context.Process(target=_embedded_process_write, args=(str(tmp_path), index))
+        for index in range(4)
+    ]
+    for process in processes:
+        process.start()
+    for process in processes:
+        process.join(timeout=30)
+        assert process.exitcode == 0
+
+    memory = SCM(user_id="shared-process-user", data_dir=tmp_path, auto_sleep=False)
+    try:
+        descriptions = "\n".join(
+            concept["description"]
+            for concept in memory.export_user()["memory"]["concepts"]
+        )
+        for index in range(4):
+            assert f"marker-{index}" in descriptions
+    finally:
+        memory.close()

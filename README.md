@@ -1,181 +1,156 @@
-# SCM: Sleep-Consolidated Memory
+# SCM: Embedded Lifecycle Memory for Agents
 
-SCM is plug-and-play lifecycle memory for AI agents.
+SCM gives Python and LangChain agents persistent lifecycle memory without an
+SCM server, hosted account, or SCM URL. It remembers facts and events, resolves
+corrections, consolidates during sleep, forgets stale noise, discovers schemas,
+and reports what changed when it wakes.
 
-Most memory layers store facts and retrieve them later. SCM keeps that simple
-surface, then adds the human-like part that normal retrieval misses: memory can
-sleep, consolidate, forget stale noise, preserve current facts through
-contradictions, discover schemas, and wake with a summary of what changed.
-
-## Try It In 60 Seconds
+## Install
 
 ```bash
-python -m venv .venv
-source .venv/bin/activate
 pip install scm-memory
-scm demo
 ```
 
-Open the printed local URL, add a few facts, run sleep, and read the wake
-summary. No OpenAI key, hosted account, or vector database is required for the
-first run.
-
-Check your install:
-
-```bash
-scm doctor
-```
-
-## Use SCM In Your App
+## Embedded Python
 
 ```python
-from scm import SCMEngine
+from scm import SCM
 
-memory = SCMEngine(session_id="demo", sandbox=True, offline=True)
+memory = SCM(user_id="alice")
+memory.add_memory("Alice prefers concise answers.")
 
-memory.add_memory("The user is building a lifecycle-memory product.")
-memory.add_memory("The product must stay local-first and plug-and-play.")
+result = memory.search_memory("communication preference")
+print(result["memories"])
+
 memory.sleep("deep")
-
-result = memory.search_memory("what is the user building?")
-print(result["memories"][0]["description"])
-
 print(memory.wake_summary()["narrative"])
+memory.close()
 ```
 
-## Universal Five-Tool Contract
+State is stored atomically under `~/.scm` by default. No provider key is
+required; SCM uses offline extraction and hash embeddings when no model is
+configured.
 
-SCM exposes the same contract through Python, CLI, REST, MCP, JavaScript, and
-LangChain/LangGraph:
+## LangChain 1.x
 
-| Tool | Purpose |
+```bash
+pip install "scm-memory[langchain]"
+```
+
+```python
+from langchain.agents import create_agent
+from scm import SCM
+
+memory = SCM(user_id="alice")
+agent = create_agent(
+    model=model,
+    tools=[...],
+    middleware=[memory.langchain()],
+)
+
+agent.invoke({"messages": [{"role": "user", "content": "I prefer short answers."}]})
+```
+
+The middleware automatically:
+
+1. Recalls relevant memory before the first model call.
+2. Persists human messages with retry-safe message identity.
+3. Injects bounded memory and wake context as delimited untrusted data.
+4. Registers exactly `add_memory`, `search_memory`, `sleep`, `wake_summary`,
+   and `forget`.
+5. Reuses the attached agent model for extraction when supported, while
+   retaining an offline fallback.
+
+The one-call helper is equivalent:
+
+```python
+from scm.langchain import create_scm_agent
+
+agent = create_scm_agent(model=model, tools=[...], user_id="alice")
+```
+
+## Multi-User Applications
+
+Application code supplies identity; the model never chooses it.
+
+```python
+from scm import SCM, SCMContext
+from scm.langchain import create_scm_agent
+
+memory = SCM(namespace="support-app")
+agent = create_scm_agent(model=model, tools=[...], memory=memory)
+
+agent.invoke(
+    {"messages": [{"role": "user", "content": "Remember my timezone is IST."}]},
+    context=SCMContext(user_id="alice", thread_id="ticket-184"),
+)
+```
+
+Set `SCM_DATABASE_URL` in the deployment environment to use PostgreSQL. Agent
+code remains unchanged and contains no SCM endpoint.
+
+## Five Lifecycle Operations
+
+| Operation | Purpose |
 |---|---|
-| `add_memory` | Store a fact, event, preference, or observation. |
-| `search_memory` | Retrieve memories by associative recall. |
-| `sleep` | Run consolidation, schema extraction, forgetting, contradiction handling, and curiosity. |
-| `wake_summary` | Report what changed during idle/sleep time. |
-| `forget` | Suppress a specific memory by id. |
+| `add_memory` | Persist a fact, event, preference, or observation. |
+| `search_memory` | Recall relevant memory and update access state. |
+| `sleep` | Consolidate, discover schemas, resolve interference, and forget. |
+| `wake_summary` | Report what changed during sleep or idle time. |
+| `forget` | Suppress one memory while preserving audit lineage. |
 
 `consolidate` remains a backward-compatible alias for `sleep`.
 
-## Product Surfaces
+## Persistence and Administration
 
-```bash
-scm demo
-scm chat
-scm serve --host 127.0.0.1 --port 8000
-scm mcp
-scm sleep --mode deep
-scm wake-summary --hours 24
-```
-
-Python:
+Local storage uses atomic replacement, checksums, process locking, restrictive
+permissions, and last-known-good recovery. Optional encryption is enabled with
+`SCM_ENCRYPTION_KEY`. PostgreSQL adds revisioned transactions, per-user locks,
+and database-backed sleep leases for multi-worker deployments.
 
 ```python
-from scm import SCMClient, SCMEngine
+backup = memory.export_user()
+memory.import_user(backup)
+memory.delete_user()  # hard deletion
 ```
 
-REST:
+## Advanced Surfaces
+
+REST, MCP, and the HTTP client remain supported for remote or non-Python
+deployments. The JavaScript package is a remote REST client; SCM 1.0 does not
+claim an embedded JavaScript runtime. See
+[Integrations](docs/INTEGRATIONS.md) and [Deployment](docs/DEPLOYMENT.md).
+
+## Product Verification
 
 ```bash
-curl -s http://127.0.0.1:8000/v1/tools?format=openai
+python scripts/run_product_qualification.py
 ```
 
-JavaScript:
+The release gate builds and installs the wheel outside the repository, runs
+plain Python and LangChain without an SCM server, checks lifecycle recovery,
+exercises the optional REST and JavaScript surfaces, and audits dependencies.
+See [Quality Gates](docs/QUALITY_GATES.md).
 
-```bash
-npm install scm-memory
-```
-
-```js
-import { SCM } from "scm-memory";
-
-const scm = new SCM({ baseUrl: "http://localhost:8000/v1", userId: "demo" });
-await scm.addMemory("The user likes concise technical answers.");
-const recall = await scm.searchMemory("communication preference");
-console.log(recall.memories);
-```
-
-MCP:
-
-```bash
-scm mcp
-```
-
-Use it with Claude Desktop, Cursor, VS Code, or any MCP-compatible agent.
-
-## Release Qualification
-
-Before publishing a package, run the credential-free product gate:
-
-```bash
-venv/bin/python scripts/run_product_qualification.py
-```
-
-It runs the full regression suite, builds and installs the wheel outside the
-repository, verifies REST state survives a server restart, and exercises the
-live JavaScript SDK. The exact release contract is in
-[docs/QUALITY_GATES.md](docs/QUALITY_GATES.md).
-
-## Optional Provider Quality
-
-SCM does not require a cloud key for the local-first path. When you want
-OpenAI or another OpenAI-compatible extraction provider, install the optional
-client and configure it in the shell:
-
-```bash
-pip install "scm-memory[llm]"
-export LLM_PROVIDER=openai
-export OPENAI_API_KEY=...
-```
-
-To allow bounded curiosity-gap filling during sleep, opt in separately because
-it uses the configured provider:
-
-```bash
-export CURIOSITY_ENGINE_ENABLED=true
-export CURIOSITY_LLM_SOURCE_ENABLED=true
-```
-
-Never pass a key as a CLI argument or store one in repository files.
-
-## What SCM Is Not
-
-SCM is not a vector database wrapper, not a chatbot UI, and not a claim that
-sleep-style memory wins every retrieval task. Retrieval systems remain strong
-for fixed snapshot lookup. SCM targets lifecycle workloads: interference,
-contradiction, schema discovery, curiosity gaps, and wake summaries after idle
-time.
-
-## Docs
+## Documentation
 
 - [Getting Started](docs/GETTING_STARTED.md)
+- [LangChain Guide](docs/LANGCHAIN_GUIDE.md)
 - [Product Thesis](docs/PRODUCT.md)
 - [Architecture](docs/ARCHITECTURE.md)
-- [Integrations](docs/INTEGRATIONS.md)
-- [Reproducibility](docs/REPRODUCIBILITY.md)
-- [Artifacts](docs/ARTIFACTS.md)
+- [Deployment](docs/DEPLOYMENT.md)
+- [Research Artifacts](docs/ARTIFACTS.md)
 
 ## Research
 
-The paper is proof for the product, not the first-use path.
+The research paper motivates and evaluates SCM's lifecycle architecture. The
+product remains honest about the evidence: SCM targets interference,
+contradiction, schema discovery, curiosity gaps, and idle-time transformation;
+it is not a claim of universal superiority over retrieval systems.
 
-- Paper: [research/SCM_Final_Paper.pdf](research/SCM_Final_Paper.pdf)
-- Reproducibility: [docs/REPRODUCIBILITY.md](docs/REPRODUCIBILITY.md)
-- Release artifacts: [GitHub Releases](https://github.com/clyrai/SCM_OpenSource/releases)
-
-## Citation
-
-```bibtex
-@techreport{shinde2026scm,
-  title = {SCM: Lifecycle Memory for Language Agents},
-  author = {Saish Shinde},
-  institution = {Clyrai IP Studio},
-  year = {2026},
-  month = {July},
-  url = {https://github.com/clyrai/SCM_OpenSource}
-}
-```
+- [SCM paper](research/SCM_Final_Paper.pdf)
+- [Reproducibility](docs/REPRODUCIBILITY.md)
+- [Versioned artifacts](https://github.com/clyrai/SCM_OpenSource/releases)
 
 ## License
 

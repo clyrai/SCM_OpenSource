@@ -137,6 +137,12 @@ def main() -> int:
         _run(results, "compile", [python, "-m", "compileall", "-q", "scm", "src", "tests/production"], env=env)
         _run(
             results,
+            "embedded-front-door",
+            [python, "scripts/check_embedded_front_door.py"],
+            env=env,
+        )
+        _run(
+            results,
             "critical-static-analysis",
             [
                 python, "-m", "ruff", "check",
@@ -191,7 +197,7 @@ def main() -> int:
                 install = _run(
                     results,
                     "install-clean-wheel",
-                    [str(clean_python), "-m", "pip", "install", str(wheel)],
+                    [str(clean_python), "-m", "pip", "install", f"{wheel}[langchain]"],
                     env=env,
                     cwd=temp,
                     timeout=600,
@@ -202,6 +208,14 @@ def main() -> int:
                     _run(results, "wheel-cli-help", [str(clean_scm), "--help"], env=wheel_env, cwd=temp)
                     _run(results, "wheel-doctor", [str(clean_scm), "doctor", "--json"], env=wheel_env, cwd=temp, timeout=120)
                     _run(results, "wheel-offline-demo", [str(clean_scm), "demo", "--dry-run"], env=wheel_env, cwd=temp, timeout=180)
+                    _run(
+                        results,
+                        "wheel-embedded-langchain",
+                        [str(clean_python), str(ROOT / "scripts/installed_langchain_smoke.py")],
+                        env=wheel_env,
+                        cwd=temp,
+                        timeout=180,
+                    )
                     _run(
                         results,
                         "wheel-sdk-rest-restart-js",
