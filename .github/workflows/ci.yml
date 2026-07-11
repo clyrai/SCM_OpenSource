@@ -31,11 +31,14 @@ jobs:
 
       - name: Run focused regression suite
         env:
+          SCM_DATA_DIR: /tmp/scm-ci-data-${{ matrix.python-version }}
           LLM_PROVIDER: ""
           SCM_EMBEDDING_BACKEND: hash
           SCM_AUTO_SLEEP_DISABLE: "1"
+          IDLE_LEARNER_ENABLED: "false"
         run: |
           pytest \
+            tests/production \
             tests/test_scm_sdk.py \
             tests/test_product_runtime_api.py \
             tests/test_mcp_contract.py \
@@ -148,6 +151,7 @@ jobs:
           import importlib.resources as resources
           from scm import SCMClient, SCMEngine
 
+          assert SCMClient.__name__ == "SCMClient"
           assert resources.files("src.core").joinpath("locales/en.json").is_file()
           assert resources.files("src.api").joinpath("static/app.html").is_file()
 
@@ -247,4 +251,5 @@ jobs:
         run: |
           cd sdk/js
           npm test
+          npm pack --dry-run
           npm pack --dry-run

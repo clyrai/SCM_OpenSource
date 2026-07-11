@@ -6,12 +6,15 @@ from datetime import datetime
 from typing import List, Optional, Dict, Any
 import json
 import os
+import threading
 
 from ..core.config import DATA_DIR
 from .time_utils import ensure_utc, utc_isoformat
 
 DATA_DIR.mkdir(parents=True, exist_ok=True)
 DB_PATH = DATA_DIR / "sleepai.db"
+_DB_INIT_LOCK = threading.RLock()
+_MEMORY_LOCK = threading.Lock()
 
 
 def set_db_path(path) -> None:
@@ -31,15 +34,23 @@ def set_db_path(path) -> None:
 
 def get_connection():
     """Get SQLite connection"""
-    conn = sqlite3.connect(str(DB_PATH))
+    conn = sqlite3.connect(str(DB_PATH), timeout=30.0)
     conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA busy_timeout = 30000")
+    conn.execute("PRAGMA foreign_keys = ON")
     return conn
 
 
 def init_db():
+    with _DB_INIT_LOCK:
+        _init_db_unlocked()
+
+
+def _init_db_unlocked():
     """Initialize SQLite database schema"""
     conn = get_connection()
     cursor = conn.cursor()
+    cursor.execute("PRAGMA journal_mode = WAL")
 
     # Concepts table
     cursor.execute("""
@@ -922,5 +933,7 @@ _memory = None
 def get_memory() -> SQLiteMemory:
     global _memory
     if _memory is None:
-        _memory = SQLiteMemory()
+        with _MEMORY_LOCK:
+            if _memory is None:
+                _memory = SQLiteMemory()
     return _memory

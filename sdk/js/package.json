@@ -1,6 +1,6 @@
 {
   "name": "scm-memory",
-  "version": "0.9.1",
+  "version": "0.9.2",
   "description": "SCM lifecycle memory client for any agent: add, search, sleep, wake summary, forget.",
   "main": "src/index.js",
   "types": "src/index.d.ts",

@@ -21,27 +21,20 @@ import hashlib
 import hmac
 import os
 import secrets
+import threading
 import uuid
 from base64 import urlsafe_b64decode, urlsafe_b64encode
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
-# ── Symmetric encryption for at-rest BYOK API keys ─────────────────────
+
+# ── Authenticated encryption for at-rest BYOK API keys ────────────────
 
 
 def _xor_bytes(data: bytes, key: bytes) -> bytes:
-    """Stream-cipher XOR (one-time-pad-style with derived stream).
-
-    Not AES, but sufficient for at-rest protection of LLM API keys against
-    db dump leaks. Cloud production should swap this for AES-GCM via
-    cryptography lib; for the bootstrap phase we keep zero new
-    dependencies and use a SHA256-derived keystream.
-
-    The key is derived from SCM_CLOUD_SECRET_KEY so the deployment can
-    rotate it; rotating invalidates existing encrypted BYOK keys (they
-    must be re-set), which is the desired behavior.
-    """
+    """Decrypt legacy pre-v0.9.1 ciphertext during migration only."""
     out = bytearray(len(data))
     pos = 0
     counter = 0
@@ -77,13 +70,31 @@ def _master_key() -> bytes:
 def _encrypt(plaintext: str) -> str:
     if not plaintext:
         return ""
-    blob = _xor_bytes(plaintext.encode("utf-8"), _master_key())
-    return urlsafe_b64encode(blob).decode("ascii")
+    nonce = secrets.token_bytes(12)
+    ciphertext = AESGCM(_master_key()).encrypt(
+        nonce,
+        plaintext.encode("utf-8"),
+        b"scm-byok-v1",
+    )
+    return "v1:" + urlsafe_b64encode(nonce + ciphertext).decode("ascii")
 
 
 def _decrypt(ciphertext: str) -> str:
     if not ciphertext:
         return ""
+    if ciphertext.startswith("v1:"):
+        blob = urlsafe_b64decode(ciphertext[3:].encode("ascii"))
+        if len(blob) < 29:
+            raise ValueError("invalid BYOK ciphertext")
+        nonce, encrypted = blob[:12], blob[12:]
+        plaintext = AESGCM(_master_key()).decrypt(
+            nonce,
+            encrypted,
+            b"scm-byok-v1",
+        )
+        return plaintext.decode("utf-8")
+
+    # Backward-compatible read path. The next set/rotation writes AES-GCM.
     blob = urlsafe_b64decode(ciphertext.encode("ascii"))
     return _xor_bytes(blob, _master_key()).decode("utf-8", errors="replace")
 
@@ -119,6 +130,7 @@ def _now() -> str:
 
 
 _SCHEMA_ENSURED = False
+_SCHEMA_LOCK = threading.Lock()
 
 
 def _conn():
@@ -129,8 +141,10 @@ def _conn():
     global _SCHEMA_ENSURED
     from ..core.sqlite_db import get_connection, init_db
     if not _SCHEMA_ENSURED:
-        init_db()
-        _SCHEMA_ENSURED = True
+        with _SCHEMA_LOCK:
+            if not _SCHEMA_ENSURED:
+                init_db()
+                _SCHEMA_ENSURED = True
     return get_connection()
 
 

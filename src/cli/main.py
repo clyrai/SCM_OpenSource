@@ -247,17 +247,9 @@ def _apply_demo_defaults() -> str:
 
 
 def _version_string() -> str:
-    try:
-        import importlib.metadata as md
-        return md.version("scm-memory")
-    except Exception:
-        try:
-            import tomllib
-            here = Path(__file__).resolve().parents[2]
-            data = tomllib.loads((here / "pyproject.toml").read_text())
-            return str(data["project"]["version"])
-        except Exception:
-            return "(unknown)"
+    from src.version import __version__
+
+    return __version__
 
 
 def _redacted_env_value(name: str) -> str:
@@ -375,13 +367,13 @@ def cmd_doctor(args: argparse.Namespace) -> int:
         if provider not in {"ollama", "deepseek", "openai"}:
             raise RuntimeError(f"unsupported LLM_PROVIDER={provider!r}")
         if provider in {"deepseek", "openai"}:
+            key_env = "OPENAI_API_KEY" if provider == "openai" else "DEEPSEEK_API_KEY"
+            if not os.environ.get(key_env):
+                raise RuntimeError(f"{key_env} is required for LLM_PROVIDER={provider}")
             import importlib.util
 
             if importlib.util.find_spec("openai") is None:
                 raise RuntimeError("install the provider extra: pip install 'scm-memory[llm]'")
-            key_env = "OPENAI_API_KEY" if provider == "openai" else "DEEPSEEK_API_KEY"
-            if not os.environ.get(key_env):
-                raise RuntimeError(f"{key_env} is required for LLM_PROVIDER={provider}")
         return f"{provider} configured"
 
     checks.append(("provider_configuration", *_doctor_check("provider_configuration", check_provider_configuration)))
@@ -393,6 +385,11 @@ def cmd_doctor(args: argparse.Namespace) -> int:
         "SCM_EMBEDDING_BACKEND": _redacted_env_value("SCM_EMBEDDING_BACKEND"),
         "SCM_DATA_DIR": _redacted_env_value("SCM_DATA_DIR"),
     }
+    providers = {
+        "openai": bool(os.environ.get("OPENAI_API_KEY")),
+        "deepseek": bool(os.environ.get("DEEPSEEK_API_KEY")),
+        "ollama": bool(os.environ.get("OLLAMA_BASE_URL")),
+    }
     ok = all(item[1] for item in checks)
     if args.json:
         print(json.dumps({
@@ -402,6 +399,7 @@ def cmd_doctor(args: argparse.Namespace) -> int:
                 for name, passed, detail in checks
             ],
             "environment": env,
+            "providers": providers,
         }, indent=2))
         return 0 if ok else 1
 
@@ -412,6 +410,8 @@ def cmd_doctor(args: argparse.Namespace) -> int:
     print("  env  provider config:")
     for key, value in env.items():
         print(f"       {key}: {value}")
+    present = [name for name, configured in providers.items() if configured]
+    print(f"  providers: {', '.join(present) if present else 'none (offline ready)'}")
     if ok:
         print()
         print("SCM is ready for local plug-and-play use.")

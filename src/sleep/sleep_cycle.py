@@ -492,7 +492,39 @@ class SleepCycleOrchestrator:
         forgetting_stats = self.forgetting.get_forgetting_stats(concepts)
 
         time_since = self.trigger.time_since_last_sleep()
-        mode, reason, _ = self.select_sleep_mode(concepts, relations)
+        deep_idle = self.trigger.time_since_last_deep_sleep()
+        entropy = trigger_stats["current_entropy"]
+        conflict = trigger_stats["conflict_density"]
+        pressure = max(entropy, conflict)
+
+        mode: Optional[str] = None
+        reason = "Sleep not needed"
+        if concepts and pressure >= self.trigger.deep_pressure_threshold:
+            mode = "deep"
+            reason = (
+                f"Deep pressure high: {pressure:.3f} >= "
+                f"{self.trigger.deep_pressure_threshold}"
+            )
+        elif (
+            concepts
+            and deep_idle is not None
+            and deep_idle >= self.trigger.deep_min_idle_seconds
+        ):
+            mode = "deep"
+            reason = (
+                f"Deep idle window reached: {deep_idle:.1f}s >= "
+                f"{self.trigger.deep_min_idle_seconds}s"
+            )
+        elif concepts and self.micro_sleep_enabled:
+            if entropy >= self.trigger.micro_entropy_threshold:
+                mode = "micro"
+                reason = (
+                    f"Micro entropy spike: {entropy:.3f} >= "
+                    f"{self.trigger.micro_entropy_threshold}"
+                )
+            elif conflict >= (self.trigger.conflict_threshold * 0.85):
+                mode = "micro"
+                reason = f"Micro conflict pressure: {conflict:.3f}"
 
         return {
             'entropy': trigger_stats['current_entropy'],

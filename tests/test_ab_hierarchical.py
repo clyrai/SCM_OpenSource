@@ -32,7 +32,7 @@ documentary about deep sea creatures. Saturday morning I went for a 10k run alon
 memory system for AI agents inspired by how the brain consolidates memories during sleep."""
 
 
-def test_mode(name, text, hierarchical):
+def run_mode(name, text, hierarchical):
     os.environ["HIERARCHICAL_EXTRACTION"] = "true" if hierarchical else "false"
     # Reload config
     import importlib
@@ -63,8 +63,8 @@ def main():
     print("=" * 60)
 
     # Multi-topic
-    flat_c, flat_t = test_mode("MULTI-TOPIC INPUT", MULTI_TOPIC, hierarchical=False)
-    hier_c, hier_t = test_mode("MULTI-TOPIC INPUT", MULTI_TOPIC, hierarchical=True)
+    flat_c, flat_t = run_mode("MULTI-TOPIC INPUT", MULTI_TOPIC, hierarchical=False)
+    hier_c, hier_t = run_mode("MULTI-TOPIC INPUT", MULTI_TOPIC, hierarchical=True)
 
     print(f"\n{'='*60}")
     print(f"MULTI-TOPIC COMPARISON")
@@ -75,8 +75,8 @@ def main():
     print(f"Time cost:    +{hier_t - flat_t:.2f}s ({(hier_t/flat_t - 1)*100:+.0f}%)")
 
     # Long narrative
-    flat_c2, flat_t2 = test_mode("LONG NARRATIVE", LONG_NARRATIVE, hierarchical=False)
-    hier_c2, hier_t2 = test_mode("LONG NARRATIVE", LONG_NARRATIVE, hierarchical=True)
+    flat_c2, flat_t2 = run_mode("LONG NARRATIVE", LONG_NARRATIVE, hierarchical=False)
+    hier_c2, hier_t2 = run_mode("LONG NARRATIVE", LONG_NARRATIVE, hierarchical=True)
 
     print(f"\n{'='*60}")
     print(f"LONG NARRATIVE COMPARISON")

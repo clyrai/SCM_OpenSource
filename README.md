@@ -104,6 +104,19 @@ scm mcp
 
 Use it with Claude Desktop, Cursor, VS Code, or any MCP-compatible agent.
 
+## Release Qualification
+
+Before publishing a package, run the credential-free product gate:
+
+```bash
+venv/bin/python scripts/run_product_qualification.py
+```
+
+It runs the full regression suite, builds and installs the wheel outside the
+repository, verifies REST state survives a server restart, and exercises the
+live JavaScript SDK. The exact release contract is in
+[docs/QUALITY_GATES.md](docs/QUALITY_GATES.md).
+
 ## Optional Provider Quality
 
 SCM does not require a cloud key for the local-first path. When you want
