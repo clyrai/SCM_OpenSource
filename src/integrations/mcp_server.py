@@ -665,8 +665,17 @@ class UserEnginePool:
                 drained = False
 
         for user_id, engine in engines:
+            # Every acknowledged local operation is already committed while
+            # holding the per-user file lock. A final local save would use a
+            # process-local engine that may be stale relative to another
+            # process and could overwrite its newer snapshot. PostgreSQL
+            # workers refresh under the advisory lock before their final save.
+            if not getattr(self._state_store, "distributed", False):
+                continue
             try:
-                self.persist_user(user_id, engine)
+                with self.user_operation(user_id):
+                    self._refresh_distributed(user_id, engine)
+                    self.persist_user(user_id, engine)
             except Exception:
                 drained = False
         return drained
