@@ -156,7 +156,10 @@ jobs:
           pip install build twine
           python -m build --wheel --sdist
           twine check ./dist/*
-          sha256sum ./dist/* > SHA256SUMS
+          (
+            cd dist
+            sha256sum ./*
+          ) | sed 's#  \./#  #' > SHA256SUMS
 
       - name: Create GitHub release
         uses: softprops/action-gh-release@v2
