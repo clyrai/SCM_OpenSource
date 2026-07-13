@@ -310,7 +310,8 @@ Alice didn't ask Claude to remember anything. Claude didn't manage any memory st
 
 ## What's next
 
-- Hosted SCM at `api.scm.run` so you don't have to self-host (in development)
+- Managed SCM cloud after the embedded runtime and integration gates pass
 - LangChain + LlamaIndex official integrations
-- Native JavaScript SDK (`npm install scm-memory`)
+- Published JavaScript REST client after npm release qualification; the source
+  client currently lives in `sdk/js` and is not an embedded JavaScript runtime
 - Browser extension that intercepts ChatGPT.com / Claude.ai conversations and records to SCM (privacy-safe, opt-in)

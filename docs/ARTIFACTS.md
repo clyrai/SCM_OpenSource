@@ -5,12 +5,13 @@ raw benchmark directories should be attached to the corresponding GitHub
 Release so the Git history stays clean.
 
 Release target: `v0.9.0-product-runtime`
+Paper DOI: [`10.5281/zenodo.21323877`](https://doi.org/10.5281/zenodo.21323877)
 
 ## Tracked Paper
 
 | File | Bytes | SHA256 |
 |---|---:|---|
-| `research/SCM_Final_Paper.pdf` | 594965 | `dcd2866f2cc78ea02e7b151f83b18bb80990e569d13aa6b6613f188c1cf0b1b9` |
+| `research/SCM_Final_Paper.pdf` | 599760 | `e7a700537adf946deddaacfdb77a3793b247507290c8269ca8b5c8db810efa6e` |
 
 ## Release Asset Bundles
 

@@ -68,22 +68,23 @@ def _start_server(port: int, log_handle) -> subprocess.Popen:
 
 def _assert_installed_import(expected_version: str, repo_root: Path) -> None:
     import scm
-    from scm import SCMClient, SCMEngine, __version__
+    from scm import SCM, SCMClient, SCMEngine, __version__
 
     assert __version__ == expected_version
     assert SCMEngine.__name__ == "SCMEngine"
     assert SCMClient.__name__ == "SCMClient"
+    assert SCM.__name__ == "SCM"
     assert repo_root not in Path(scm.__file__).resolve().parents
     assert resources.files("src.core").joinpath("locales/en.json").is_file()
     assert resources.files("src.api").joinpath("static/demo.html").is_file()
 
-    engine = SCMEngine(session_id="wheel-sdk", sandbox=True, offline=True)
-    added = engine.add_memory("Mira is allergic to shellfish.")
-    assert added["ok"] and added["memory_id"]
-    assert engine.search_memory("What should Mira avoid?")["ok"]
-    assert engine.sleep("micro")["ok"]
-    assert engine.wake_summary()["ok"]
-    assert engine.forget(added["memory_id"])["ok"]
+    with SCM(user_id="wheel-sdk", auto_sleep=False) as memory:
+        added = memory.add_memory("Mira is allergic to shellfish.")
+        assert added["ok"] and added["memory_id"]
+        assert memory.search_memory("What should Mira avoid?")["ok"]
+        assert memory.sleep("micro")["user_id"] == "wheel-sdk"
+        assert memory.wake_summary()["ok"]
+        assert memory.forget(added["memory_id"])["ok"]
 
 
 def _http_restart_and_js_smoke(js_smoke: Path) -> None:

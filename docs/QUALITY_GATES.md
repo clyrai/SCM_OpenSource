@@ -33,9 +33,10 @@ GitHub Actions uploads the same report as a build artifact.
 5. Security: bounded payloads, no credential echo, safe wildcard CORS,
    authenticated AES-GCM protection for BYOK values, and tenant isolation.
 6. Distribution: wheel and sdist validation, clean-venv install outside the
-   source tree, packaged resources, `scm doctor`, and offline `scm demo`.
-7. Live integration: installed REST server, kill/restart recall, canonical
-   OpenAPI routes, and a real JavaScript SDK lifecycle against that server.
+   source tree, embedded `SCM` and LangChain execution without an SCM server,
+   packaged resources, `scm doctor`, and offline `scm demo`.
+7. Live secondary surfaces: installed REST server, kill/restart recall,
+   canonical OpenAPI routes, and a real JavaScript client lifecycle.
 8. Regression: the complete local pytest suite must exit zero. Skips remain
    visible and are not counted as passes.
 
@@ -49,8 +50,10 @@ GitHub Actions uploads the same report as a build artifact.
 - Graceful pool shutdown: 30 seconds by default; release tests use explicit
   shorter deadlines and require every accepted write to drain.
 - Request body: 1 MiB by default through `SCM_MAX_REQUEST_BYTES`.
+- Warm offline embedded add/search and middleware overhead p95: less than
+  300 ms, excluding the agent model's own latency.
 
-These tests qualify the local-first, single-process v0.9.1 runtime. They do not
-claim multi-region availability, distributed consensus, or hosted-service SLOs.
-Those require deployment infrastructure, traffic replay, fault injection, and
-long-running soak evidence beyond this repository.
+These tests qualify SCM 1.0's embedded local runtime and PostgreSQL coordination
+contract. They do not claim multi-region availability or hosted-service SLOs;
+those require deployment infrastructure, traffic replay, network fault
+injection, and long-running soak evidence beyond this repository.

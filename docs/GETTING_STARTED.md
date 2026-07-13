@@ -1,85 +1,95 @@
-# Getting Started With SCM
+# Getting Started
 
-SCM is a local-first lifecycle memory runtime. The fastest path is the local
-demo; the product integration path is the same five-tool contract through
-Python, REST, MCP, JavaScript, or LangChain.
+SCM 1.0 runs inside the Python process that owns the agent. The default path
+does not start an SCM service and does not require an SCM endpoint.
 
-## 1. Local Demo
+## Plain Python
 
 ```bash
 python -m venv .venv
 source .venv/bin/activate
 pip install scm-memory
-scm demo
 ```
-
-`scm demo` defaults to offline/hash mode unless `LLM_PROVIDER` or
-`SCM_EMBEDDING_BACKEND` is already configured. It prints the local URL, data
-directory, active mode, and the lifecycle steps to try.
-
-Before debugging anything else, run:
-
-```bash
-scm doctor
-```
-
-## 2. Python SDK
 
 ```python
-from scm import SCMEngine
+from scm import SCM
 
-memory = SCMEngine(session_id="quickstart", sandbox=True, offline=True)
+with SCM(user_id="alice") as memory:
+    added = memory.add_memory("Alice prefers concise technical answers.")
+    recalled = memory.search_memory("communication preference")
+    print(recalled["memories"])
 
-memory.add_memory("The user is building SCM into a product.")
-memory.add_memory("The product should be plug-and-play but preserve lifecycle memory.")
-
-print(memory.search_memory("what is the product direction?")["memories"])
-
-memory.sleep("deep")
-print(memory.wake_summary()["narrative"])
+    memory.sleep("deep")
+    print(memory.wake_summary()["narrative"])
+    memory.forget(added["memory_id"])
 ```
 
-Use `offline=True` for no-key local tests. Remove it when you configure a real
-extractor or embedding backend.
+The same user state is restored after process restart from `~/.scm`. Override
+that location with `SCM_DATA_DIR` or the `data_dir` constructor argument.
 
-## 3. REST And MCP Server
+## LangChain
 
 ```bash
-scm serve --host 127.0.0.1 --port 8000
+pip install "scm-memory[langchain]"
 ```
 
-REST health and tool list:
+```python
+from langchain.agents import create_agent
+from scm import SCM
+
+memory = SCM(user_id="alice")
+agent = create_agent(
+    model=model,
+    tools=[...],
+    middleware=[memory.langchain()],
+)
+
+agent.invoke({
+    "messages": [{"role": "user", "content": "My deployment region is Pune."}]
+})
+```
+
+SCM recalls before the model call and durably captures human messages. Explicit
+memory tools are also available to the model for facts learned from external
+tools, user-requested forgetting, and sleep/wake workflows.
+
+## Multi-User Services
+
+```python
+from scm import SCM, SCMContext
+from scm.langchain import create_scm_agent
+
+memory = SCM(namespace="my-app")
+agent = create_scm_agent(model=model, tools=[...], memory=memory)
+
+agent.invoke(
+    {"messages": [{"role": "user", "content": "I use metric units."}]},
+    context=SCMContext(user_id="alice", thread_id="thread-1"),
+)
+```
+
+For production workers, configure PostgreSQL in the environment:
 
 ```bash
-curl -s http://127.0.0.1:8000/v1/health
-curl -s http://127.0.0.1:8000/v1/tools?format=openai
+export SCM_DATABASE_URL='postgresql://user:password@database/scm'
 ```
 
-MCP:
+Identity comes from `SCMContext`, never from model tool arguments. Same-user
+operations serialize while different users can proceed concurrently.
+
+## Optional Controls
 
 ```bash
-scm mcp
+export SCM_DATA_DIR="$HOME/.scm"
+export SCM_ENCRYPTION_KEY='base64-or-passphrase-managed-by-your-secret-store'
 ```
 
-The same five tools are exposed everywhere: `add_memory`, `search_memory`,
-`sleep`, `wake_summary`, and `forget`.
+Provider credentials are optional. When a LangChain model is attached, SCM
+attempts to reuse it for concept extraction and falls back to offline heuristics
+if structured extraction is unavailable.
 
-## Optional Provider Quality
+## Remote and Non-Python Integrations
 
-SCM does not require OpenAI for first use. Provider keys are optional quality
-upgrades and should be exported only in the shell:
-
-```bash
-pip install "scm-memory[llm]"
-export LLM_PROVIDER=openai
-export OPENAI_API_KEY=...
-```
-
-To let sleep fill bounded curiosity gaps with that provider, opt in separately:
-
-```bash
-export CURIOSITY_ENGINE_ENABLED=true
-export CURIOSITY_LLM_SOURCE_ENABLED=true
-```
-
-Do not pass API keys as CLI arguments and do not store them in repository files.
+REST, MCP, and JavaScript are optional secondary surfaces. See
+[Integrations](INTEGRATIONS.md) and [Deployment](DEPLOYMENT.md). JavaScript is
+documented as a REST client, not an embedded runtime.

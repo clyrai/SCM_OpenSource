@@ -2,7 +2,6 @@
 Chat Engine: Core conversational loop for SleepAI
 Orchestrates memory, LLM, and sleep cycle during conversation
 """
-import threading
 import time
 import json
 import re
@@ -11,8 +10,8 @@ from typing import Any, Dict, List, Optional, Tuple
 from ..core.models import (
     Concept,
     Episode,
+    EventSchema,
     ImportanceVector,
-    MemoryState,
     EncodeIntensity,
     PredicateType,
     Relation,
@@ -410,12 +409,43 @@ You are currently in a conversation. Here are relevant memories that might help 
 
         return response, metadata
 
+    def ingest_memory(
+        self,
+        text: str,
+        *,
+        force_versioning: bool = False,
+        metadata: Optional[Dict[str, Any]] = None,
+    ) -> Dict[str, Any]:
+        """Encode one observation without generating an assistant response."""
+        concepts = self._extract_and_store(
+            text,
+            source="user",
+            force_versioning=force_versioning,
+            context_metadata=metadata,
+            strict_storage=True,
+        )
+        self._message_count += 1
+        self._turns_since_micro_sleep += 1
+        durable = [
+            concept
+            for concept in concepts
+            if getattr(concept, "encode_intensity", None) != EncodeIntensity.SKIP
+        ]
+        return {
+            "user_concepts": len(concepts),
+            "concepts_added": len(durable),
+            "concepts_total": len(self.long_term_memory.get_all_concepts()),
+            "last_concept_id": getattr(durable[-1], "id", None) if durable else None,
+        }
+
     def _extract_and_store(
         self,
         text: str,
         source: str = "user",
         *,
         force_versioning: bool = False,
+        context_metadata: Optional[Dict[str, Any]] = None,
+        strict_storage: bool = False,
     ) -> List[Concept]:
         """
         Extract concepts from text and store in memory system.
@@ -426,6 +456,12 @@ You are currently in a conversation. Here are relevant memories that might help 
             return []
 
         transition_old_terms, transition_new_terms = extract_state_transition_terms(text)
+        ingest_metadata = {
+            str(key)[:80]: value
+            for key, value in dict(context_metadata or {}).items()
+            if key not in {"user_id", "session_id", "person", "task"}
+            and isinstance(value, (str, int, float, bool, type(None)))
+        }
 
         interlocutor = self._resolve_interlocutor_tag(text=text, source=source)
         task_context = "conversation"
@@ -440,6 +476,12 @@ You are currently in a conversation. Here are relevant memories that might help 
                 "source": source,
                 "task": task_context,
             })
+            if "thread_id" in ingest_metadata:
+                concept.context_tags["scm_thread_id"] = ingest_metadata["thread_id"]
+            if "message_id" in ingest_metadata:
+                concept.context_tags["scm_message_id"] = ingest_metadata["message_id"]
+            if "source" in ingest_metadata:
+                concept.context_tags["scm_ingest_source"] = ingest_metadata["source"]
             if transition_old_terms:
                 concept.context_tags["_transition_old_terms"] = list(transition_old_terms)
                 concept.context_tags["_transition_new_terms"] = list(transition_new_terms)
@@ -481,6 +523,8 @@ You are currently in a conversation. Here are relevant memories that might help 
         episode.salience_score = episode_salience
         episode.grasp_score = episode_grasp
         episode.prediction_error = episode_prediction_error
+        if ingest_metadata:
+            episode.context["ingest_metadata"] = ingest_metadata
 
         event = None
         if self._hme_enabled and source == "user" and self._event_compiler is not None:
@@ -565,6 +609,8 @@ You are currently in a conversation. Here are relevant memories that might help 
                 self._prior_concepts.append(concept)
                 durable_concepts.append(concept)
             except Exception as e:
+                if strict_storage:
+                    raise RuntimeError("failed to store extracted concept") from e
                 print(f"[ChatEngine] Failed to store concept: {e}")
 
         if len(self._prior_concepts) > 200:
@@ -1503,9 +1549,26 @@ You are currently in a conversation. Here are relevant memories that might help 
             include_suppressed=include_suppressed,
             include_superseded=include_superseded,
         )
+        payload["schema_version"] = "scm-lifecycle-export-v2"
         payload["session_id"] = self.session_id
         payload["profile"] = self.profile
         payload["sandbox_mode"] = self.sandbox_mode
+        payload["runtime"] = {
+            "message_count": self._message_count,
+            "turns_since_micro_sleep": self._turns_since_micro_sleep,
+            "conversation_start": utc_isoformat(self._conversation_start),
+            "user_history": list(self._user_history),
+            "working_memory": [
+                episode.model_dump(mode="json", by_alias=True)
+                for episode in self.working_memory.get_all()
+            ],
+            "event_history": [
+                event.model_dump(mode="json")
+                for event in self._event_history
+            ],
+            "sleep_history": list(self._sleep_history),
+        }
+        # Keep this top-level key for v1 readers and export tooling.
         payload["sleep_history"] = list(self._sleep_history)
         return payload
 
@@ -1520,6 +1583,57 @@ You are currently in a conversation. Here are relevant memories that might help 
             replace_existing=replace_existing,
             persist_import=not self.sandbox_mode,
         )
+        runtime = payload.get("runtime") if isinstance(payload, dict) else None
+        if isinstance(runtime, dict):
+            self._message_count = int(runtime.get("message_count", 0) or 0)
+            self._turns_since_micro_sleep = int(
+                runtime.get("turns_since_micro_sleep", 0) or 0
+            )
+            self._conversation_start = (
+                ensure_utc(runtime.get("conversation_start")) or utc_now()
+            )
+            self._user_history = [
+                str(value)
+                for value in (runtime.get("user_history") or [])
+                if value
+            ]
+
+            self.working_memory.clear()
+            for episode_data in runtime.get("working_memory") or []:
+                if not isinstance(episode_data, dict):
+                    continue
+                try:
+                    episode = Episode(**episode_data)
+                    # Append directly: WorkingMemory.store intentionally resets
+                    # timestamps for new observations.
+                    self.working_memory.episodes.append(episode)
+                    self.working_memory._access_times[episode.id] = episode.timestamp
+                except Exception:
+                    continue
+
+            restored_events = []
+            for event_data in runtime.get("event_history") or []:
+                if not isinstance(event_data, dict):
+                    continue
+                try:
+                    restored_events.append(EventSchema(**event_data))
+                except Exception:
+                    continue
+            self._event_history = restored_events[-500:]
+            self._sleep_history = [
+                record
+                for record in (runtime.get("sleep_history") or [])
+                if isinstance(record, dict)
+            ]
+        elif isinstance(payload, dict):
+            # v1 lifecycle exports carried only sleep history outside the
+            # graph payload.
+            self._sleep_history = [
+                record
+                for record in (payload.get("sleep_history") or [])
+                if isinstance(record, dict)
+            ]
+        self._prior_concepts = self.long_term_memory.get_all_concepts()[-200:]
         # Ensure self-model pointer is valid after replace/import operations.
         self.self_model._initialize_self()
         return stats

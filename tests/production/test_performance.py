@@ -11,6 +11,7 @@ from src.core.time_utils import utc_now
 from src.sleep.forgetting_dynamics import ForgettingDynamics
 from src.integrations.mcp_server import UserEnginePool
 from src.integrations.user_state_store import UserStateStore
+from scm import SCM
 
 from .test_concurrency import CountingEngine
 
@@ -51,6 +52,27 @@ def test_health_probe_p95_budget(product_client):
         latencies_ms.append((time.perf_counter() - started) * 1000.0)
         assert response.status_code == 200
     assert _percentile(latencies_ms, 0.95) < 250.0
+
+
+def test_warm_embedded_add_and_search_p95_stays_below_300_ms(tmp_path):
+    memory = SCM(user_id="performance", data_dir=tmp_path, auto_sleep=False)
+    try:
+        memory.add_memory("Warm lifecycle memory.")
+        memory.search_memory("warm")
+        add_ms = []
+        search_ms = []
+        for index in range(20):
+            started = time.perf_counter()
+            memory.add_memory(f"Preference {index}: concise answer style {index}.")
+            add_ms.append((time.perf_counter() - started) * 1000.0)
+            started = time.perf_counter()
+            memory.search_memory(f"answer style {index}")
+            search_ms.append((time.perf_counter() - started) * 1000.0)
+    finally:
+        memory.close()
+
+    assert _percentile(add_ms, 0.95) < 300.0
+    assert _percentile(search_ms, 0.95) < 300.0
 
 
 def test_optimized_forgetting_diagnostics_match_canonical_formula():

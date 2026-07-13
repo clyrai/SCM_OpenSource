@@ -4,6 +4,27 @@ Format: each release lists what shipped, why it shipped, what tests verified it,
 
 ---
 
+## v1.0.0 - 2026-07-13
+
+**Theme: embedded lifecycle memory for Python and LangChain agents.**
+
+- Added `SCM`, the URL-free Python runtime backed by isolated per-user engines.
+- Added LangChain 1.x middleware and `create_scm_agent` with automatic recall,
+  durable message capture, bounded wake context, and exactly five tools.
+- Added lifecycle snapshot v2 with atomic local persistence, optional
+  encryption, corruption recovery, idempotency, and PostgreSQL coordination.
+- Added per-user export, import, hard deletion, process locks, and sleep leases.
+- Kept REST, MCP, `SCMEngine`, and the JavaScript REST client compatible as
+  advanced and remote surfaces.
+
+### Verification
+
+- Embedded direct API and LangChain tests run without an SCM server or URL.
+- Local recovery and real PostgreSQL multi-process tests cover lifecycle state,
+  concurrent writes, and exclusive sleep leases.
+- The published paper and reproducibility manifest are linked through DOI
+  `10.5281/zenodo.21323877`.
+
 ## v0.9.2 - 2026-07-09
 
 **Theme: lifecycle behavior parity across public product surfaces.**
@@ -44,7 +65,7 @@ Format: each release lists what shipped, why it shipped, what tests verified it,
 
 ### 2026-05-04 — Paper held until product ready
 
-The paper push to arXiv is **deferred** until the product-ready checklist in [`docs/ROADMAP.md`](docs/ROADMAP.md) is fully green (hosted demo + PyPI + npm publish + demo video + tutorial + lighthouse users + repo public). Reasoning: papers without products fade; products with papers compound. The arXiv submission bundle stays staged at `research/arxiv_submission/` ready for fast turnaround once the gate opens. See [`research/arxiv_submission/DO_NOT_SUBMIT.md`](research/arxiv_submission/DO_NOT_SUBMIT.md).
+The paper push to arXiv was **deferred** until the product-ready checklist was green. The current product sequence and release gates are tracked in [`docs/PRODUCT_ADOPTION_PLAN.md`](docs/PRODUCT_ADOPTION_PLAN.md). Reasoning: papers without products fade; products with papers compound.
 
 This inverts the original committed sequence (Build → Paper → Publish → Productize) into (Build → Paper → Productize → Publish). The paper still exists — it just waits for the moment it can convert readers into adopters.
 

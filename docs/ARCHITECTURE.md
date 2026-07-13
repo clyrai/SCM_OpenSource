@@ -1,8 +1,8 @@
 # SCM Architecture
 
-SCM is a local-first memory runtime that sits beside an agent. The agent keeps
-using its normal LLM, tools, prompts, and application logic. SCM owns the memory
-lifecycle.
+SCM is an embedded memory runtime inside the agent process. The agent keeps its
+normal LLM, tools, prompts, and application logic; SCM owns the memory lifecycle
+without requiring a separate SCM service.
 
 ## Product Shape
 
@@ -24,12 +24,28 @@ SCM is implemented as a layered runtime:
 
 | Layer | Responsibility |
 |---|---|
-| SDK/CLI/API/MCP | Expose the five-tool contract to applications. |
+| Embedded `SCM` and middleware | Bind application identity, automatic recall, ingestion, and the five tools. |
+| Remote CLI/API/MCP | Expose the same contract to non-Python or separate-process applications. |
 | Chat/runtime engine | Orchestrate encoding, retrieval, response context, sleep, and persistence. |
 | Wake substrate | Working memory, value tagging, event compilation, association binding, and retrieval. |
 | Sleep substrate | NREM consolidation, REM schema extraction, adaptive forgetting, and summaries. |
 | Lifecycle layer | Idle learner, cross-session pool, curiosity, circadian policy, and crash-safe state. |
-| Storage | SQLite by default, optional Postgres/pgvector for larger deployments. |
+| Storage | Atomic lifecycle snapshot v2 locally; PostgreSQL for multi-process and multi-host deployments. |
+
+## Identity and Concurrency
+
+`SCM(user_id=...)` binds one identity. Multi-user services create one
+`SCM(namespace=...)` and pass `SCMContext` on each invocation. Identity never
+appears in the model-visible tool schemas. Per-user locks serialize mutations,
+while different users can proceed concurrently. PostgreSQL deployments use
+advisory locks, revisions, and sleep leases across workers.
+
+## Snapshot V2
+
+The lifecycle snapshot stores concepts, relations, episodes, event and
+contradiction lineage, sleep history, wake summaries, activity state, and
+idempotency records. Local commits use checksums and atomic replacement;
+corrupt snapshots are quarantined while the last known-good state is retained.
 
 ## Deployment Profiles
 

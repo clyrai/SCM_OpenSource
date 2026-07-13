@@ -40,11 +40,15 @@ import sys
 import threading
 import time
 from datetime import datetime, timezone
-from pathlib import Path
 from typing import Any, Callable, Dict, Iterator, Optional
 
 from .task_context import TaskContextState
-from .user_state_store import SnapshotWriteError, UserStateStore
+from .user_state_store import (
+    SnapshotError,
+    SnapshotKeyError,
+    SnapshotWriteError,
+    UserStateStore,
+)
 
 logger = logging.getLogger("scm.mcp")
 
@@ -76,21 +80,35 @@ class UserEnginePool:
         persistence: Optional[bool] = None,
         state_store: Optional[UserStateStore] = None,
         max_pending_per_user: Optional[int] = None,
+        engine_factory: Optional[Callable[[str], Any]] = None,
+        circadian_config: bool = True,
     ):
         self._engines: Dict[str, Any] = {}
         self._last_activity: Dict[str, float] = {}
         self._cached_summaries: Dict[str, Any] = {}
+        self._idempotency_keys: Dict[str, list[str]] = {}
         self._task_context: Dict[str, TaskContextState] = {}
         self._pool_lock = threading.RLock()
         self._operation_locks: Dict[str, threading.RLock] = {}
         self._accepting = True
+        self._engine_factory = engine_factory
+        self._circadian_config = bool(circadian_config)
         self._load_status: Dict[str, str] = {}
         self._idle_threshold = idle_threshold_sec
         self._sweep_interval = sweep_interval_sec
         self._auto_sleep = auto_sleep
         if persistence is None:
             persistence = os.environ.get("SCM_API_PERSISTENCE", "1") != "0"
-        self._state_store = state_store or UserStateStore(enabled=bool(persistence))
+        if state_store is not None:
+            self._state_store = state_store
+        elif bool(persistence) and os.environ.get("SCM_DATABASE_URL"):
+            from .postgres_state_store import PostgresStateStore
+
+            self._state_store = PostgresStateStore(
+                os.environ["SCM_DATABASE_URL"]
+            )
+        else:
+            self._state_store = UserStateStore(enabled=bool(persistence))
         if max_pending_per_user is None:
             max_pending_per_user = int(
                 os.environ.get("SCM_MAX_PENDING_PER_USER", "1000")
@@ -130,7 +148,39 @@ class UserEnginePool:
     def user_operation(self, user_id: str) -> Iterator[None]:
         """Serialize mutations and reads for one engine without blocking others."""
         with self._operation_lock_for(user_id):
-            yield
+            with self._state_store.operation(user_id):
+                yield
+
+    def _runtime_state(self, user_id: str) -> Dict[str, Any]:
+        with self._pool_lock:
+            return {
+                "last_activity": self._last_activity.get(user_id),
+                "cached_wake_summary": self._cached_summaries.get(user_id),
+                "idempotency_keys": list(
+                    self._idempotency_keys.get(user_id, [])[-2048:]
+                ),
+            }
+
+    def _hydrate_runtime_state(
+        self,
+        user_id: str,
+        runtime_state: Optional[Dict[str, Any]],
+    ) -> None:
+        if not isinstance(runtime_state, dict):
+            return
+        with self._pool_lock:
+            last_activity = runtime_state.get("last_activity")
+            if isinstance(last_activity, (int, float)):
+                self._last_activity[user_id] = float(last_activity)
+            summary = runtime_state.get("cached_wake_summary")
+            if isinstance(summary, dict):
+                self._cached_summaries[user_id] = summary
+            else:
+                self._cached_summaries.pop(user_id, None)
+            keys = runtime_state.get("idempotency_keys") or []
+            self._idempotency_keys[user_id] = [
+                str(key) for key in keys[-2048:] if key
+            ]
 
     def get_or_create(self, user_id: str, bump_activity: bool = True) -> Any:
         """Return the per-user ChatEngine, building it lazily.
@@ -144,15 +194,34 @@ class UserEnginePool:
                     came back.
         """
         user_id = str(user_id or "default")
-        with self.user_operation(user_id):
+        # Construct the process-local engine without holding the cross-process
+        # state lock. Loading and all mutations still occur under that lock,
+        # but independent workers do not serialize expensive cold starts.
+        with self._operation_lock_for(user_id):
             with self._pool_lock:
                 engine = self._engines.get(user_id)
+                prior_status = self._load_status.get(user_id)
+            if engine is None and prior_status in {"locked", "corrupt"}:
+                raise SnapshotError(
+                    f"user state is unavailable: {prior_status}"
+                )
             if engine is None:
                 engine = self._build_engine(user_id)
-                load_result = self._state_store.load(user_id, engine)
+                with self._state_store.operation(user_id):
+                    load_result = self._state_store.load(user_id, engine)
+                with self._pool_lock:
+                    self._load_status[user_id] = load_result.status
+                if load_result.status == "locked":
+                    raise SnapshotKeyError(
+                        "user state is encrypted but SCM_ENCRYPTION_KEY is unavailable"
+                    )
+                if load_result.status == "corrupt":
+                    raise SnapshotError(
+                        "user state is corrupt and no known-good snapshot is available"
+                    )
+                self._hydrate_runtime_state(user_id, load_result.runtime_state)
                 with self._pool_lock:
                     self._engines[user_id] = engine
-                    self._load_status[user_id] = load_result.status
                 logger.info(
                     "[scm.mcp] created engine for user_key=%s snapshot=%s",
                     self._state_store.user_key(user_id)[:12],
@@ -162,6 +231,25 @@ class UserEnginePool:
             elif bump_activity:
                 self._touch(user_id)
             return engine
+
+    def _refresh_distributed(self, user_id: str, engine: Any) -> None:
+        if not (
+            getattr(self._state_store, "distributed", False)
+            or getattr(self._state_store, "refresh_on_operation", False)
+        ):
+            return
+        load_result = self._state_store.load(user_id, engine)
+        with self._pool_lock:
+            self._load_status[user_id] = load_result.status
+        if load_result.status == "locked":
+            raise SnapshotKeyError(
+                "user state is encrypted but SCM_ENCRYPTION_KEY is unavailable"
+            )
+        if load_result.status == "corrupt":
+            raise SnapshotError(
+                "user state is corrupt and no known-good snapshot is available"
+            )
+        self._hydrate_runtime_state(user_id, load_result.runtime_state)
 
     def _touch(self, user_id: str) -> None:
         with self._pool_lock:
@@ -176,7 +264,11 @@ class UserEnginePool:
                     engine = self._engines.get(user_id)
             if engine is None:
                 return False
-            self._state_store.save(user_id, engine)
+            self._state_store.save(
+                user_id,
+                engine,
+                runtime_state=self._runtime_state(user_id),
+            )
             return True
 
     def health_snapshot(self) -> Dict[str, Any]:
@@ -186,7 +278,11 @@ class UserEnginePool:
             accepting = self._accepting
         with self._pending_lock:
             pending = sum(self._pending_count.values())
-        degraded = sum(1 for status in load_status.values() if status == "corrupt")
+        degraded = sum(
+            1
+            for status in load_status.values()
+            if status in {"locked", "corrupt", "recovered"}
+        )
         return {
             "active_users": active_users,
             "pending_ingests": pending,
@@ -203,15 +299,66 @@ class UserEnginePool:
         handler: Callable[[Dict[str, Any], Any], Dict[str, Any]],
         *,
         bump_activity: bool,
+        idempotency_key: Optional[str] = None,
     ) -> Dict[str, Any]:
         """Run one canonical tool against a race-free per-user engine."""
         user_id = str(args.get("user_id") or "default")
+        engine = self.get_or_create(user_id, bump_activity=bump_activity)
         with self.user_operation(user_id):
-            engine = self.get_or_create(user_id, bump_activity=bump_activity)
-            result = handler(args, engine)
-            if tool_name in {"add_memory", "forget"} and result.get("ok"):
+            self._refresh_distributed(user_id, engine)
+            if idempotency_key:
+                with self._pool_lock:
+                    seen = idempotency_key in self._idempotency_keys.get(user_id, [])
+                if seen:
+                    return {
+                        "ok": True,
+                        "user_id": user_id,
+                        "duplicate": True,
+                        "idempotency_key": idempotency_key,
+                    }
+            before_memory = engine.export_memory()
+            before_runtime = self._runtime_state(user_id)
+            try:
+                result = handler(args, engine)
+                if not result.get("ok"):
+                    self._restore_operation(
+                        user_id, engine, before_memory, before_runtime
+                    )
+                    return result
+                if idempotency_key:
+                    with self._pool_lock:
+                        keys = self._idempotency_keys.setdefault(user_id, [])
+                        keys.append(idempotency_key)
+                        if len(keys) > 2048:
+                            del keys[:-2048]
+                # Retrieval updates access/rehearsal metadata, so every
+                # acknowledged operation commits the lifecycle snapshot.
                 self.persist_user(user_id, engine)
-            return result
+                return result
+            except Exception:
+                self._restore_operation(
+                    user_id, engine, before_memory, before_runtime
+                )
+                raise
+
+    def _restore_operation(
+        self,
+        user_id: str,
+        engine: Any,
+        memory: Dict[str, Any],
+        runtime: Dict[str, Any],
+    ) -> None:
+        engine.import_memory(memory, replace_existing=True)
+        self._hydrate_runtime_state(user_id, runtime)
+
+    def _release_sleep_lease(self, user_id: str) -> None:
+        try:
+            self._state_store.release_sleep_lease(user_id)
+        except Exception:
+            logger.warning(
+                "sleep lease release failed for user_key=%s",
+                self._state_store.user_key(user_id)[:12],
+            )
 
     # ── Async ingest queue ──────────────────────────────────────────────────
 
@@ -292,8 +439,9 @@ class UserEnginePool:
                 q.task_done()
                 break
             try:
+                engine = self.get_or_create(user_id, bump_activity=False)
                 with self.user_operation(user_id):
-                    engine = self.get_or_create(user_id, bump_activity=False)
+                    self._refresh_distributed(user_id, engine)
                     # The actual ingest — this is what was blocking the API path.
                     engine.chat(task["text"])
                     self.persist_user(user_id, engine)
@@ -342,9 +490,21 @@ class UserEnginePool:
                 engine = self._engines.get(user_id)
             if engine is None:
                 return {"ok": False, "error": "no engine for user"}
+            self._refresh_distributed(user_id, engine)
+            before_memory = engine.export_memory()
+            before_runtime = self._runtime_state(user_id)
+            if not self._state_store.try_acquire_sleep_lease(
+                user_id,
+                ttl_seconds=max(30.0, self._idle_threshold),
+            ):
+                return {"ok": False, "error": "sleep lease is held by another worker"}
             try:
                 stats = engine.force_sleep(mode) or {}
             except Exception as e:
+                self._restore_operation(
+                    user_id, engine, before_memory, before_runtime
+                )
+                self._release_sleep_lease(user_id)
                 return {"ok": False, "error": str(e)}
             # Cache a wake-summary for this user. since=last_activity gives
             # the right window for a manual cycle.
@@ -364,25 +524,36 @@ class UserEnginePool:
                         "mode": mode,
                     }
             except Exception as e:
-                logger.warning(f"wake-summary build failed for {user_id!r}: {e}")
-            try:
-                from ..core.sqlite_db import get_memory
-                get_memory().mark_user_slept(
-                    user_id,
-                    reason="manual",
-                    create_if_missing=False,
+                logger.warning(
+                    "wake-summary build failed for user_key=%s: %s",
+                    self._state_store.user_key(user_id)[:12],
+                    type(e).__name__,
                 )
-            except Exception:
-                pass
+            if self._circadian_config:
+                try:
+                    from ..core.sqlite_db import get_memory
+                    get_memory().mark_user_slept(
+                        user_id,
+                        reason="manual",
+                        create_if_missing=False,
+                    )
+                except Exception:
+                    pass
             try:
                 self.persist_user(user_id, engine)
             except SnapshotWriteError as exc:
+                self._restore_operation(
+                    user_id, engine, before_memory, before_runtime
+                )
+                self._release_sleep_lease(user_id)
                 return {"ok": False, "error": str(exc)}
+            self._release_sleep_lease(user_id)
             return {"ok": True, **stats}
 
-    @staticmethod
-    def _build_engine(user_id: str):
+    def _build_engine(self, user_id: str):
         """Build a ChatEngine using env-configured LLM + embedding backends."""
+        if self._engine_factory is not None:
+            return self._engine_factory(user_id)
         # IMPORTANT: sandbox_mode=True for multi-user safety.
         # The underlying sqlite_db module is a process-global singleton,
         # so persisting from multiple users in one process leaks
@@ -407,6 +578,24 @@ class UserEnginePool:
     def clear_cached_summary(self, user_id: str) -> None:
         with self._pool_lock:
             self._cached_summaries.pop(user_id, None)
+        with self.user_operation(user_id):
+            with self._pool_lock:
+                engine = self._engines.get(user_id)
+            if engine is not None:
+                self.persist_user(user_id, engine)
+
+    def delete_user(self, user_id: str) -> bool:
+        """Hard-delete one user's in-memory and durable lifecycle state."""
+        user_id = str(user_id or "default")
+        with self.user_operation(user_id):
+            with self._pool_lock:
+                self._engines.pop(user_id, None)
+                self._last_activity.pop(user_id, None)
+                self._cached_summaries.pop(user_id, None)
+                self._task_context.pop(user_id, None)
+                self._load_status.pop(user_id, None)
+                self._idempotency_keys.pop(user_id, None)
+            return self._state_store.delete(user_id)
 
     # ─── Ephemeral task-context state ───────────────────────────────────
 
@@ -484,8 +673,17 @@ class UserEnginePool:
                 drained = False
 
         for user_id, engine in engines:
+            # Every acknowledged local operation is already committed while
+            # holding the per-user file lock. A final local save would use a
+            # process-local engine that may be stale relative to another
+            # process and could overwrite its newer snapshot. PostgreSQL
+            # workers refresh under the advisory lock before their final save.
+            if not getattr(self._state_store, "distributed", False):
+                continue
             try:
-                self.persist_user(user_id, engine)
+                with self.user_operation(user_id):
+                    self._refresh_distributed(user_id, engine)
+                    self.persist_user(user_id, engine)
             except Exception:
                 drained = False
         return drained
@@ -515,6 +713,9 @@ class UserEnginePool:
 
         Returns count of users whose sleep cycle was fired this tick.
         """
+        if not self._circadian_config:
+            return self._sweep_idle_only()
+
         from ..core.sqlite_db import get_memory
         from ..lifecycle.circadian import should_fire
 
@@ -577,6 +778,25 @@ class UserEnginePool:
                 fired += 1
         return fired
 
+    def _sweep_idle_only(self) -> int:
+        fired = 0
+        now = time.time()
+        with self._pool_lock:
+            user_ids = list(self._last_activity)
+        for user_id in user_ids:
+            with self._pool_lock:
+                if user_id in self._cached_summaries:
+                    continue
+                idle_for = max(
+                    0.0,
+                    now - self._last_activity.get(user_id, now),
+                )
+            if idle_for < self._idle_threshold:
+                continue
+            self._fire_sleep_for(user_id, idle_for)
+            fired += 1
+        return fired
+
     def _idle_threshold_for_cfg(self, cfg: Dict[str, Any]) -> float:
         raw = cfg.get("idle_timeout_sec")
         if raw is None:
@@ -604,6 +824,16 @@ class UserEnginePool:
                 engine = self._engines.get(user_id)
             if engine is None:
                 return
+            self._refresh_distributed(user_id, engine)
+            if self._cached_summaries.get(user_id):
+                return
+            before_memory = engine.export_memory()
+            before_runtime = self._runtime_state(user_id)
+            if not self._state_store.try_acquire_sleep_lease(
+                user_id,
+                ttl_seconds=max(30.0, self._sweep_interval * 3),
+            ):
+                return
             reason = "scheduled (sleep window)" if scheduled else f"idle for {idle_for:.0f}s"
             logger.info(
                 "[scm.mcp] firing autonomous deep-sleep for user_key=%s (%s)",
@@ -613,7 +843,15 @@ class UserEnginePool:
             try:
                 engine.force_sleep("deep")
             except Exception as e:
-                logger.warning(f"deep-sleep failed for {user_id!r}: {e}")
+                self._restore_operation(
+                    user_id, engine, before_memory, before_runtime
+                )
+                self._release_sleep_lease(user_id)
+                logger.warning(
+                    "deep-sleep failed for user_key=%s: %s",
+                    self._state_store.user_key(user_id)[:12],
+                    type(e).__name__,
+                )
                 return
 
             # Build and cache the wake summary as of now.
@@ -645,10 +883,15 @@ class UserEnginePool:
             try:
                 self.persist_user(user_id, engine)
             except Exception:
+                self._restore_operation(
+                    user_id, engine, before_memory, before_runtime
+                )
                 logger.exception(
                     "snapshot persistence failed for user_key=%s",
                     self._state_store.user_key(user_id)[:12],
                 )
+            finally:
+                self._release_sleep_lease(user_id)
 
 
 # ─── MCP server ───────────────────────────────────────────────────────────

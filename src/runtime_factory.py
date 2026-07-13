@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import os
-from typing import Optional
+from typing import Any, Optional
 
 
 def build_lifecycle_engine(
@@ -15,6 +15,7 @@ def build_lifecycle_engine(
     sleep_check_interval: Optional[int] = None,
     offline: bool = False,
     schema_min_repetitions: int = 2,
+    llm: Optional[Any] = None,
 ):
     """Build the same lifecycle-capable engine for SDK, CLI, REST, and demo.
 
@@ -34,16 +35,17 @@ def build_lifecycle_engine(
     engine_mod.HME_ENABLED = True
 
     provider = "" if offline else os.environ.get("LLM_PROVIDER", "").strip().lower()
-    llm = OfflineLLM()
-    if provider in {"ollama", "deepseek", "openai"}:
-        try:
-            from .llm import LLMExtractor
+    if llm is None:
+        llm = OfflineLLM()
+        if provider in {"ollama", "deepseek", "openai"}:
+            try:
+                from .llm import LLMExtractor
 
-            llm = LLMExtractor(provider=provider)
-        except Exception:
-            # SCM remains useful offline when a provider is unavailable or its
-            # optional client package/key has not been configured yet.
-            llm = OfflineLLM()
+                llm = LLMExtractor(provider=provider)
+            except Exception:
+                # SCM remains useful offline when a provider is unavailable or its
+                # optional client package/key has not been configured yet.
+                llm = OfflineLLM()
 
     encoder = MeaningEncoder(
         llm=None if getattr(llm, "provider", None) == "offline" else llm,

@@ -18,8 +18,8 @@ Selection is via the SCM_EMBEDDING_BACKEND environment variable:
     openai_compat          — any OpenAI-compatible /v1/embeddings endpoint.
     hash                   — deterministic offline fallback.
 """
-import json
 import os
+import threading
 from typing import List, Dict, Any, Optional
 import re
 import math
@@ -250,9 +250,7 @@ class OpenAICompatibleEmbeddingModel:
 # These caches make every backend a process-wide singleton: built on first
 # use, shared across all ChatEngine instances thereafter.
 
-import threading as _threading
-
-_singleton_lock = _threading.Lock()
+_singleton_lock = threading.Lock()
 _sentence_transformer_singleton = None
 _ollama_singletons: Dict[str, Any] = {}
 _openai_singletons: Dict[str, Any] = {}
@@ -421,7 +419,13 @@ class MeaningEncoder:
         """
         if self.llm:
             from .config import HIERARCHICAL_EXTRACTION
-            if HIERARCHICAL_EXTRACTION:
+            langchain_hierarchical = (
+                os.environ.get("SCM_LANGCHAIN_HIERARCHICAL", "0") == "1"
+            )
+            if HIERARCHICAL_EXTRACTION and (
+                getattr(self.llm, "provider", None) != "langchain"
+                or langchain_hierarchical
+            ):
                 return self._extract_hierarchical(text)
             return self._extract_with_llm(text)
         return self._extract_heuristic(text)

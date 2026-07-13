@@ -2,10 +2,14 @@
   "schema_version": "scm-reproducibility-manifest-v1",
   "date": "2026-07-09",
   "release_target": "v0.9.0-product-runtime",
+  "source_commit": "1ce28c0bca63980e75d3808ce78834ecb14cd779",
+  "release_url": "https://github.com/clyrai/SCM_OpenSource/releases/tag/v0.9.0-product-runtime",
   "paper": {
     "path": "research/SCM_Final_Paper.pdf",
-    "bytes": 594965,
-    "sha256": "dcd2866f2cc78ea02e7b151f83b18bb80990e569d13aa6b6613f188c1cf0b1b9"
+    "doi": "10.5281/zenodo.21323877",
+    "concept_doi": "10.5281/zenodo.21323876",
+    "bytes": 599760,
+    "sha256": "e7a700537adf946deddaacfdb77a3793b247507290c8269ca8b5c8db810efa6e"
   },
   "artifact_policy": "Full raw benchmark directories are distributed as GitHub Release assets rather than committed directly to Git.",
   "artifacts": [

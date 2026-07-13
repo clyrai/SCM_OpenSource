@@ -26,11 +26,13 @@ time, it is supporting infrastructure, not the core product.
 
 ## First-Run Principle
 
-SCM must be useful without a cloud key:
+SCM must be useful without a cloud key or SCM service:
 
-```bash
-pip install scm-memory
-scm demo
+```python
+from scm import SCM
+
+memory = SCM(user_id="alice")
+memory.add_memory("Alice prefers concise answers.")
 ```
 
 OpenAI, DeepSeek, Ollama, sentence-transformers, Postgres, and pgvector are
@@ -43,7 +45,8 @@ quality or scale profiles. They are not required for the first successful run.
 - Wake summaries as the user-visible proof of lifecycle memory.
 - Contradiction/current-fact handling instead of stale fact accumulation.
 - Schema discovery and curiosity gaps as memory development, not retrieval.
-- One five-tool contract across CLI, SDK, REST, MCP, JS, and LangChain.
+- One five-tool contract across embedded Python, LangChain, CLI, REST, MCP,
+  and the remote JavaScript client.
 
 ## What To Avoid
 
