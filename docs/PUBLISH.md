@@ -52,6 +52,9 @@ git push public v1.0.0
 The tag workflow reruns qualification, validates tag/version parity, builds
 fresh artifacts, runs `twine check`, and publishes only after those gates pass.
 The GitHub Release receives the wheel, source distribution, and `SHA256SUMS`.
+Release reruns first check whether the exact package version already exists on
+PyPI. An existing version skips only the immutable upload; new versions still
+require the configured trusted publisher.
 
 Verify the registry package from a new environment:
 

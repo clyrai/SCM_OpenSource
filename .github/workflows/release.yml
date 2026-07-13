@@ -90,13 +90,42 @@ jobs:
 
       - name: Build wheel + sdist
         run: |
-          rm -rf dist build *.egg-info
+          rm -rf dist build ./*.egg-info
           python -m build --wheel --sdist
 
       - name: Validate
-        run: twine check dist/*
+        run: twine check ./dist/*
+
+      - name: Check whether this version already exists on PyPI
+        id: pypi-version
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          import tomllib
+          import urllib.error
+          import urllib.request
+
+          with open("pyproject.toml", "rb") as handle:
+              project = tomllib.load(handle)["project"]
+          name = project["name"]
+          version = project["version"]
+          url = f"https://pypi.org/pypi/{name}/{version}/json"
+          try:
+              with urllib.request.urlopen(url, timeout=15) as response:
+                  payload = json.load(response)
+              exists = payload.get("info", {}).get("version") == version
+          except urllib.error.HTTPError as exc:
+              if exc.code != 404:
+                  raise
+              exists = False
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+              output.write(f"exists={'true' if exists else 'false'}\n")
+          print(f"PyPI {name} {version} already exists: {exists}")
+          PY
 
       - name: Publish to PyPI
+        if: steps.pypi-version.outputs.exists != 'true'
         uses: pypa/gh-action-pypi-publish@release/v1
 
   github-release:
@@ -126,8 +155,8 @@ jobs:
           python -m pip install --upgrade pip
           pip install build twine
           python -m build --wheel --sdist
-          twine check dist/*
-          sha256sum dist/* > SHA256SUMS
+          twine check ./dist/*
+          sha256sum ./dist/* > SHA256SUMS
 
       - name: Create GitHub release
         uses: softprops/action-gh-release@v2
