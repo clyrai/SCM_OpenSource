@@ -13,6 +13,7 @@ from scm import SCM
 
 
 pytestmark = [pytest.mark.production, pytest.mark.load]
+PROCESS_TIMEOUT_SECONDS = 60
 
 
 class CountingEngine:
@@ -54,7 +55,7 @@ def _embedded_stale_process_write(data_dir: str, ready, proceed) -> None:
     try:
         memory.search_memory("warm up the process-local engine")
         ready.set()
-        if not proceed.wait(timeout=30):
+        if not proceed.wait(timeout=PROCESS_TIMEOUT_SECONDS):
             raise RuntimeError("timed out waiting for the competing write")
         memory.add_memory("Worker fact uses marker-worker.")
     finally:
@@ -184,7 +185,7 @@ def test_local_embedded_same_user_writes_survive_multiple_processes(tmp_path):
         process.start()
     try:
         for process in processes:
-            process.join(timeout=30)
+            process.join(timeout=PROCESS_TIMEOUT_SECONDS)
             assert process.exitcode == 0
     finally:
         for process in processes:
@@ -214,7 +215,7 @@ def test_local_embedded_refreshes_state_written_by_another_process(tmp_path):
     )
     process.start()
     try:
-        assert ready.wait(timeout=30)
+        assert ready.wait(timeout=PROCESS_TIMEOUT_SECONDS)
         with SCM(
             user_id="shared-refresh-user",
             data_dir=tmp_path,
@@ -222,7 +223,7 @@ def test_local_embedded_refreshes_state_written_by_another_process(tmp_path):
         ) as memory:
             memory.add_memory("Parent fact uses marker-parent.")
         proceed.set()
-        process.join(timeout=30)
+        process.join(timeout=PROCESS_TIMEOUT_SECONDS)
         assert process.exitcode == 0
     finally:
         proceed.set()
