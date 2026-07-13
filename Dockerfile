@@ -1,8 +1,8 @@
 # SCM hosted demo container.
 #
-# Builds the SCM REST API on Python 3.11 slim. Defaults to Profile A
-# (offline-only — heuristic encoder + sentence-transformers MiniLM) so
-# the image is self-contained and runs without LLM provider credentials.
+# Builds the SCM REST API on Python 3.11 slim. The default image uses offline
+# extraction and hash embeddings so it is self-contained and requires no LLM
+# provider credentials or model download.
 #
 # To enable a stronger profile at deploy time:
 #   docker run -e LLM_PROVIDER=deepseek -e DEEPSEEK_API_KEY=... ...
@@ -14,7 +14,7 @@
 
 FROM python:3.11-slim AS base
 
-# System deps for sentence-transformers + scientific Python
+# Runtime health checks use curl. Build tools cover source-only dependencies.
 RUN apt-get update && apt-get install -y --no-install-recommends \
         build-essential \
         curl \
@@ -24,6 +24,7 @@ WORKDIR /app
 
 # Layer caching: copy only what pip needs first
 COPY pyproject.toml README.md LICENSE ./
+COPY scm/ ./scm/
 COPY src/ ./src/
 
 # Pre-create the data dir SCM persists to
@@ -32,15 +33,9 @@ RUN mkdir -p /data && chmod 777 /data
 # Install the package + its dependencies
 RUN pip install --no-cache-dir -e .
 
-# Pre-fetch the default sentence-transformer model so first request is fast.
-# (Skips the cold-start download; ~80 MB added to the image.)
-RUN python -c "from sentence_transformers import SentenceTransformer; \
-               SentenceTransformer('sentence-transformers/all-MiniLM-L6-v2')" \
-    || echo "sentence-transformer pre-fetch failed; will fall back to hash"
-
 # Reasonable production defaults
 ENV SCM_DATA_DIR=/data \
-    SCM_EMBEDDING_BACKEND=sentence_transformers \
+    SCM_EMBEDDING_BACKEND=hash \
     SCM_AUTO_SLEEP_DISABLE=0 \
     SCM_IDLE_THRESHOLD_SEC=300 \
     SCM_MCP_SWEEP_INTERVAL_SEC=30 \

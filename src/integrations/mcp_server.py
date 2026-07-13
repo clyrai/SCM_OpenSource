@@ -194,7 +194,10 @@ class UserEnginePool:
                     came back.
         """
         user_id = str(user_id or "default")
-        with self.user_operation(user_id):
+        # Construct the process-local engine without holding the cross-process
+        # state lock. Loading and all mutations still occur under that lock,
+        # but independent workers do not serialize expensive cold starts.
+        with self._operation_lock_for(user_id):
             with self._pool_lock:
                 engine = self._engines.get(user_id)
                 prior_status = self._load_status.get(user_id)
@@ -204,7 +207,8 @@ class UserEnginePool:
                 )
             if engine is None:
                 engine = self._build_engine(user_id)
-                load_result = self._state_store.load(user_id, engine)
+                with self._state_store.operation(user_id):
+                    load_result = self._state_store.load(user_id, engine)
                 with self._pool_lock:
                     self._load_status[user_id] = load_result.status
                 if load_result.status == "locked":
@@ -229,7 +233,10 @@ class UserEnginePool:
             return engine
 
     def _refresh_distributed(self, user_id: str, engine: Any) -> None:
-        if not getattr(self._state_store, "distributed", False):
+        if not (
+            getattr(self._state_store, "distributed", False)
+            or getattr(self._state_store, "refresh_on_operation", False)
+        ):
             return
         load_result = self._state_store.load(user_id, engine)
         with self._pool_lock:
@@ -296,8 +303,8 @@ class UserEnginePool:
     ) -> Dict[str, Any]:
         """Run one canonical tool against a race-free per-user engine."""
         user_id = str(args.get("user_id") or "default")
+        engine = self.get_or_create(user_id, bump_activity=bump_activity)
         with self.user_operation(user_id):
-            engine = self.get_or_create(user_id, bump_activity=bump_activity)
             self._refresh_distributed(user_id, engine)
             if idempotency_key:
                 with self._pool_lock:
@@ -432,8 +439,9 @@ class UserEnginePool:
                 q.task_done()
                 break
             try:
+                engine = self.get_or_create(user_id, bump_activity=False)
                 with self.user_operation(user_id):
-                    engine = self.get_or_create(user_id, bump_activity=False)
+                    self._refresh_distributed(user_id, engine)
                     # The actual ingest — this is what was blocking the API path.
                     engine.chat(task["text"])
                     self.persist_user(user_id, engine)

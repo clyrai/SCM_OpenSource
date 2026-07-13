@@ -49,6 +49,18 @@ def _embedded_process_write(data_dir: str, index: int) -> None:
         memory.close()
 
 
+def _embedded_stale_process_write(data_dir: str, ready, proceed) -> None:
+    memory = SCM(user_id="shared-refresh-user", data_dir=data_dir, auto_sleep=False)
+    try:
+        memory.search_memory("warm up the process-local engine")
+        ready.set()
+        if not proceed.wait(timeout=30):
+            raise RuntimeError("timed out waiting for the competing write")
+        memory.add_memory("Worker fact uses marker-worker.")
+    finally:
+        memory.close()
+
+
 def _pool(tmp_path, **kwargs) -> UserEnginePool:
     store = UserStateStore(root=tmp_path / "users", enabled=False)
     return UserEnginePool(auto_sleep=False, state_store=store, **kwargs)
@@ -170,9 +182,15 @@ def test_local_embedded_same_user_writes_survive_multiple_processes(tmp_path):
     ]
     for process in processes:
         process.start()
-    for process in processes:
-        process.join(timeout=30)
-        assert process.exitcode == 0
+    try:
+        for process in processes:
+            process.join(timeout=30)
+            assert process.exitcode == 0
+    finally:
+        for process in processes:
+            if process.is_alive():
+                process.terminate()
+                process.join(timeout=5)
 
     memory = SCM(user_id="shared-process-user", data_dir=tmp_path, auto_sleep=False)
     try:
@@ -184,3 +202,42 @@ def test_local_embedded_same_user_writes_survive_multiple_processes(tmp_path):
             assert f"marker-{index}" in descriptions
     finally:
         memory.close()
+
+
+def test_local_embedded_refreshes_state_written_by_another_process(tmp_path):
+    context = multiprocessing.get_context("spawn")
+    ready = context.Event()
+    proceed = context.Event()
+    process = context.Process(
+        target=_embedded_stale_process_write,
+        args=(str(tmp_path), ready, proceed),
+    )
+    process.start()
+    try:
+        assert ready.wait(timeout=30)
+        with SCM(
+            user_id="shared-refresh-user",
+            data_dir=tmp_path,
+            auto_sleep=False,
+        ) as memory:
+            memory.add_memory("Parent fact uses marker-parent.")
+        proceed.set()
+        process.join(timeout=30)
+        assert process.exitcode == 0
+    finally:
+        proceed.set()
+        if process.is_alive():
+            process.terminate()
+            process.join(timeout=5)
+
+    with SCM(
+        user_id="shared-refresh-user",
+        data_dir=tmp_path,
+        auto_sleep=False,
+    ) as memory:
+        descriptions = "\n".join(
+            concept["description"]
+            for concept in memory.export_user()["memory"]["concepts"]
+        )
+    assert "marker-parent" in descriptions
+    assert "marker-worker" in descriptions

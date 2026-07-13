@@ -9,6 +9,8 @@ SCM has two public paths:
 
 - [Getting Started](GETTING_STARTED.md): install, demo, Python SDK, REST/MCP.
 - [Product Thesis](PRODUCT.md): what makes SCM different from retrieval memory.
+- [Product Adoption Plan](PRODUCT_ADOPTION_PLAN.md): the three-phase path from
+  embedded release to integrations and managed cloud beta.
 - [Architecture](ARCHITECTURE.md): product-level runtime model.
 - [Phases](PHASES.md): Phase 1-7 map from the paper to code behavior.
 - [Integrations](INTEGRATIONS.md): REST, MCP, SDK, LangChain, and tool schemas.

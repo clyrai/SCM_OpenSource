@@ -62,6 +62,7 @@ class UserStateStore:
     """
 
     distributed = False
+    refresh_on_operation = True
 
     def __init__(
         self,

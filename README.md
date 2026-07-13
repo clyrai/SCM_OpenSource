@@ -1,4 +1,4 @@
-# SCM: Embedded Lifecycle Memory for Agents
+# SCM Memory: Embedded Lifecycle Memory for Agents
 
 SCM gives Python and LangChain agents persistent lifecycle memory without an
 SCM server, hosted account, or SCM URL. It remembers facts and events, resolves
@@ -10,6 +10,8 @@ and reports what changed when it wakes.
 ```bash
 pip install scm-memory
 ```
+
+No SCM server, hosted account, base URL, or provider key is required.
 
 ## Embedded Python
 
@@ -148,7 +150,8 @@ product remains honest about the evidence: SCM targets interference,
 contradiction, schema discovery, curiosity gaps, and idle-time transformation;
 it is not a claim of universal superiority over retrieval systems.
 
-- [SCM paper](research/SCM_Final_Paper.pdf)
+- [Published SCM paper (DOI: 10.5281/zenodo.21323877)](https://doi.org/10.5281/zenodo.21323877)
+- [Repository copy](research/SCM_Final_Paper.pdf)
 - [Reproducibility](docs/REPRODUCIBILITY.md)
 - [Versioned artifacts](https://github.com/clyrai/SCM_OpenSource/releases)
 

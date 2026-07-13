@@ -10,7 +10,7 @@ included in screenshots.
 | Registry | Package | Version |
 |---|---|---|
 | PyPI | `scm-memory` | `1.0.0` |
-| npm | `scm-memory` | `1.0.0` |
+| npm | `scm-memory` | `1.0.0` (publish only after registry access is fixed) |
 
 The following values must match before a tag is created:
 
@@ -51,6 +51,7 @@ git push public v1.0.0
 
 The tag workflow reruns qualification, validates tag/version parity, builds
 fresh artifacts, runs `twine check`, and publishes only after those gates pass.
+The GitHub Release receives the wheel, source distribution, and `SHA256SUMS`.
 
 Verify the registry package from a new environment:
 
@@ -63,6 +64,10 @@ SCM_DATA_DIR=/tmp/scm-pypi-data /tmp/scm-pypi-check/bin/scm doctor
 ```
 
 ## npm
+
+The npm package is not part of the Phase 1 installation promise. Do not add
+`npm install scm-memory` to public quickstarts until the independent registry
+verification below succeeds.
 
 Before publishing the JavaScript SDK from the same release commit:
 
@@ -82,10 +87,10 @@ npm init -y
 npm install scm-memory@1.0.0
 node --input-type=module -e \
   "import { SCM } from 'scm-memory'; console.log(typeof SCM)"
+```
 
 The JavaScript package remains a remote REST client in 1.0.0. Do not describe
 it as an embedded lifecycle runtime.
-```
 
 ## Incident Rule
 
