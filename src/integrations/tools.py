@@ -156,7 +156,25 @@ def _search_memory_handler(args: Dict[str, Any], engine: Any) -> Dict[str, Any]:
 
     def _add(c) -> None:
         cid = getattr(c, "id", "")
-        if not cid or cid in seen_ids:
+        if not cid:
+            return
+        lineage_payload = _lineage_for(cid)
+        current_id = lineage_payload.get("current_id") or cid
+        if current_id != cid and ltm is not None:
+            try:
+                current = ltm.get_concept(current_id)
+            except Exception:
+                current = None
+            if current is None:
+                return
+            c = current
+            cid = current_id
+            lineage_payload = _lineage_for(cid)
+        if cid in seen_ids or lineage_payload.get("current_id", cid) != cid:
+            return
+        state = getattr(c, "state", "")
+        state_value = state.value if hasattr(state, "value") else str(state)
+        if state_value in {"archived", "suppressed"}:
             return
         if not getattr(c, "is_current_version", True):
             return
@@ -166,7 +184,6 @@ def _search_memory_handler(args: Dict[str, Any], engine: Any) -> Dict[str, Any]:
         if isinstance(tags, dict) and tags.get("_internal"):
             return
         tags = tags if isinstance(tags, dict) else {}
-        lineage_payload = _lineage_for(cid)
         version_root = (
             getattr(c, "version_root", None)
             or tags.get("version_root")
@@ -191,7 +208,7 @@ def _search_memory_handler(args: Dict[str, Any], engine: Any) -> Dict[str, Any]:
                 "is_current_version": bool(getattr(c, "is_current_version", True)),
                 "valid_from": _iso_or_none(getattr(c, "valid_from", None)),
                 "valid_to": _iso_or_none(getattr(c, "valid_to", None)),
-                "current_id": lineage_payload.get("current_id") or cid,
+                "current_id": cid,
                 "version_count": max(version_count, 1),
                 "conflict_count": max(conflict_count, 0),
             },

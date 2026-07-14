@@ -34,7 +34,7 @@ jobs:
       - name: Install qualification dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install -e ".[dev]" build twine
+          pip install -e ".[dev,langchain]" build twine
 
       - name: Verify tag matches package version
         env:
@@ -135,10 +135,17 @@ jobs:
     needs: publish
 
     permissions:
+      actions: read
       contents: write
 
     steps:
       - uses: actions/checkout@v4
+
+      - name: Download qualification evidence
+        uses: actions/download-artifact@v4
+        with:
+          name: release-qualification
+          path: release-evidence
 
       - name: Create release notes from CHANGELOG
         run: |
@@ -156,10 +163,17 @@ jobs:
           pip install build twine
           python -m build --wheel --sdist
           twine check ./dist/*
+          VERSION="${GITHUB_REF_NAME#v}"
+          mkdir -p release-assets
+          cp dist/* release-assets/
+          cp release-evidence/product-qualification.json \
+            "release-assets/scm-v${VERSION}-qualification.json"
+          tar -czf "release-assets/scm-v${VERSION}-attribution-evidence.tar.gz" \
+            -C quality/evidence .
           (
-            cd dist
+            cd release-assets
             sha256sum ./*
-          ) | sed 's#  \./#  #' > SHA256SUMS
+          ) | sed 's#  \./#  #' > release-assets/SHA256SUMS
 
       - name: Create GitHub release
         uses: softprops/action-gh-release@v2
@@ -168,5 +182,4 @@ jobs:
           draft: false
           prerelease: false
           files: |
-            dist/*
-            SHA256SUMS
+            release-assets/*

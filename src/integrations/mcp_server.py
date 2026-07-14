@@ -281,7 +281,7 @@ class UserEnginePool:
         degraded = sum(
             1
             for status in load_status.values()
-            if status in {"locked", "corrupt", "recovered"}
+            if status in {"locked", "corrupt", "recovered", "repaired"}
         )
         return {
             "active_users": active_users,

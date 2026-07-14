@@ -4,6 +4,7 @@ from __future__ import annotations
 from contextlib import contextmanager
 import hashlib
 import json
+import logging
 import threading
 from datetime import datetime, timezone
 from pathlib import Path
@@ -16,6 +17,9 @@ from .user_state_store import (
     SnapshotWriteError,
     UserStateStore,
 )
+
+
+logger = logging.getLogger(__name__)
 
 
 class PostgresStateStore(UserStateStore):
@@ -274,6 +278,22 @@ class PostgresStateStore(UserStateStore):
                                     user_key,
                                 ))
                                 conn.commit()
+                                repaired = int(
+                                    stats.get("lineages_repaired", 0) or 0
+                                )
+                                if repaired:
+                                    self.save(
+                                        user_id,
+                                        engine,
+                                        runtime_state=runtime_state,
+                                    )
+                                    revision += 1
+                                    logger.warning(
+                                        "repaired %d recovered lineage root(s) "
+                                        "for user_key=%s",
+                                        repaired,
+                                        user_key[:12],
+                                    )
                                 return SnapshotLoadResult(
                                     loaded=True,
                                     status="recovered",
@@ -285,6 +305,8 @@ class PostgresStateStore(UserStateStore):
                                     revision=revision,
                                     migrated_from=migrated_from,
                                 )
+                            except SnapshotWriteError:
+                                raise
                             except Exception:
                                 pass
                         cursor.execute(
@@ -295,9 +317,22 @@ class PostgresStateStore(UserStateStore):
                         return SnapshotLoadResult(loaded=False, status="corrupt")
 
                 stats = engine.import_memory(memory, replace_existing=True)
+                repaired = int((stats or {}).get("lineages_repaired", 0) or 0)
+                if repaired:
+                    self.save(
+                        user_id,
+                        engine,
+                        runtime_state=runtime_state,
+                    )
+                    revision += 1
+                    logger.warning(
+                        "repaired %d lineage root(s) for user_key=%s",
+                        repaired,
+                        user_key[:12],
+                    )
                 return SnapshotLoadResult(
                     loaded=True,
-                    status="loaded",
+                    status="repaired" if repaired else "loaded",
                     stats={
                         str(key): int(value)
                         for key, value in (stats or {}).items()

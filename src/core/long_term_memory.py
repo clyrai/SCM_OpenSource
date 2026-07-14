@@ -4,7 +4,9 @@ LongTermMemory: Cortical-equivalent stable, persistent memory
 from typing import List, Optional, Dict, Tuple, Any
 import networkx as nx
 import json
+import logging
 import re
+import threading
 
 from .models import Concept, Relation, MemoryState, ImportanceVector, PredicateType, ConceptType
 from .database import ConceptModel, RelationModel, get_session
@@ -13,6 +15,9 @@ from .config import ASSOCIATION_MAX_EDGES_PER_CONCEPT
 from .config import CONTRADICTION_VERSION_SIMILARITY, CONTRADICTION_VERSION_CONTEXT_BONUS
 from .memory_scoring import compute_consolidation_score, refresh_consolidation_score
 from .time_utils import ensure_utc, utc_now, utc_isoformat
+
+
+logger = logging.getLogger(__name__)
 
 
 class LongTermMemory:
@@ -24,6 +29,7 @@ class LongTermMemory:
     def __init__(self, persist: bool = True, vector_index: Optional[Any] = None):
         self.graph = nx.DiGraph()  # Directed graph for concept relations
         self._concept_cache = {}  # Local cache for fast access
+        self._lineage_lock = threading.RLock()
         self._persist_enabled = bool(persist)
         self._sqlite = get_memory() if self._persist_enabled else None
         self._use_postgres = bool(self._persist_enabled)  # Try PostgreSQL first
@@ -78,22 +84,24 @@ class LongTermMemory:
         version_threshold: float = CONTRADICTION_VERSION_SIMILARITY,
     ) -> Concept:
         """Add a concept to long-term memory."""
-        concept = self._prepare_concept(concept)
-        if context_tags:
-            concept.context_tags.update(context_tags)
+        with self._lineage_lock:
+            concept = self._prepare_concept(concept)
+            if context_tags:
+                concept.context_tags.update(context_tags)
 
-        if allow_versioning:
-            candidate = self._find_version_candidate(
-                concept=concept,
-                context_tags=concept.context_tags,
-                similarity_threshold=version_threshold,
-            )
-            if candidate is not None:
-                self._supersede_concept(candidate, concept)
+            if allow_versioning:
+                candidate = self._find_version_candidate(
+                    concept=concept,
+                    context_tags=concept.context_tags,
+                    similarity_threshold=version_threshold,
+                )
+                if candidate is not None:
+                    candidate = self._canonical_current_for(candidate)
+                    self._supersede_concept(candidate, concept)
 
-        self._sync_concept(concept)
-        self._persist_concept(concept)
-        return concept
+            self._sync_concept(concept)
+            self._persist_concept(concept)
+            return concept
 
     def _prepare_concept(self, concept: Concept) -> Concept:
         """Normalize version metadata before persistence."""
@@ -289,20 +297,20 @@ class LongTermMemory:
         if transition_terms:
             for candidate in self.get_all_concepts(
                 include_suppressed=False,
-                include_superseded=True,
+                include_superseded=False,
             ):
                 if self._matches_transition_terms(candidate, transition_terms):
                     candidates[candidate.id] = (candidate, 1.0)
 
         if concept.embedding:
-            for candidate in self.search_by_embedding(concept.embedding, limit=10, include_history=True):
+            for candidate in self.search_by_embedding(concept.embedding, limit=10):
                 score = self._concept_similarity(concept, candidate)
                 score += self._context_version_bonus(candidate, context_tags)
                 existing = candidates.get(candidate.id)
                 if existing is None or score > existing[1]:
                     candidates[candidate.id] = (candidate, min(1.0, score))
 
-        for candidate in self.search_by_text(concept.description, limit=10, include_history=True):
+        for candidate in self.search_by_text(concept.description, limit=10):
             score = self._concept_similarity(concept, candidate)
             score += self._context_version_bonus(candidate, context_tags)
             existing = candidates.get(candidate.id)
@@ -310,7 +318,7 @@ class LongTermMemory:
                 candidates[candidate.id] = (candidate, min(1.0, score))
 
         if not candidates:
-            for candidate in self.get_all_concepts(include_suppressed=False, include_superseded=True):
+            for candidate in self.get_all_concepts(include_suppressed=False):
                 score = self._concept_similarity(concept, candidate)
                 score += self._context_version_bonus(candidate, context_tags)
                 if score >= 0.55:
@@ -332,8 +340,17 @@ class LongTermMemory:
             if score > best[1]:
                 best = (candidate, score)
                 continue
-            if score == best[1] and self._recency_boost(candidate) > self._recency_boost(best[0]):
-                best = (candidate, score)
+            if score == best[1]:
+                candidate_key = (
+                    self._recency_boost(candidate),
+                    self._lineage_sort_key(candidate),
+                )
+                best_key = (
+                    self._recency_boost(best[0]),
+                    self._lineage_sort_key(best[0]),
+                )
+                if candidate_key > best_key:
+                    best = (candidate, score)
 
         return best[0] if best else None
 
@@ -372,7 +389,9 @@ class LongTermMemory:
 
     def _supersede_concept(self, previous: Concept, successor: Concept) -> None:
         """Version-safe update path used when a contradiction is detected."""
-        self._sync_version_lineage(previous, successor)
+        with self._lineage_lock:
+            current = self._canonical_current_for(previous)
+            self._sync_version_lineage(current, successor)
 
     def add_relation(self, relation: Relation) -> Relation:
         """Add a relation between concepts"""
@@ -653,22 +672,23 @@ class LongTermMemory:
         include_superseded: bool = False,
     ) -> List[Concept]:
         """Get all concepts in memory"""
-        concepts = []
+        with self._lineage_lock:
+            concepts = []
 
-        for node_id in self.graph.nodes():
-            node_data = self.graph.nodes[node_id]
-            if not include_suppressed and node_data.get('state') == MemoryState.SUPPRESSED.value:
-                continue
-            if not include_superseded:
-                if node_data.get('state') == MemoryState.ARCHIVED.value:
+            for node_id in self.graph.nodes():
+                node_data = self.graph.nodes[node_id]
+                if not include_suppressed and node_data.get('state') == MemoryState.SUPPRESSED.value:
                     continue
-                if not bool(node_data.get('is_current_version', True)):
-                    continue
-            concept = self.get_concept(node_id)
-            if concept:
-                concepts.append(concept)
+                if not include_superseded:
+                    if node_data.get('state') == MemoryState.ARCHIVED.value:
+                        continue
+                    if not bool(node_data.get('is_current_version', True)):
+                        continue
+                concept = self.get_concept(node_id)
+                if concept:
+                    concepts.append(concept)
 
-        return concepts
+            return concepts
 
     def get_stats(self) -> Dict:
         """Get memory statistics"""
@@ -718,28 +738,109 @@ class LongTermMemory:
         created_ts = created_at.timestamp() if created_at is not None else 0.0
         return (valid_ts, created_ts, concept.id)
 
-    def get_lineage(self, concept_id: str) -> Dict[str, Any]:
-        """Return version lineage + contradiction edges for one concept."""
-        target = self.get_concept(concept_id)
-        if target is None:
-            return {}
-
-        root_id = getattr(target, "version_root", None) or target.id
-        lineage_map: Dict[str, Concept] = {}
-
+    def _lineage_members(self, root_id: str) -> List[Concept]:
+        """Return every concept assigned to one version root."""
+        members: List[Concept] = []
         for concept in self.get_all_concepts(
             include_suppressed=True,
             include_superseded=True,
         ):
             concept_root = getattr(concept, "version_root", None) or concept.id
-            if concept.id == concept_id or concept_root == root_id:
-                lineage_map[concept.id] = concept
+            if concept_root == root_id:
+                members.append(concept)
+        return members
 
+    def _canonical_current_from_members(
+        self,
+        members: List[Concept],
+    ) -> Concept:
+        """Select the newest terminal node with a stable total ordering."""
+        if not members:
+            raise ValueError("lineage must contain at least one concept")
+        parent_ids = {
+            str(getattr(concept, "version_parent", "") or "")
+            for concept in members
+            if getattr(concept, "version_parent", None)
+        }
+        terminals = [concept for concept in members if concept.id not in parent_ids]
+        return max(terminals or members, key=self._lineage_sort_key)
+
+    def _canonical_current_for(self, concept: Concept) -> Concept:
+        root_id = getattr(concept, "version_root", None) or concept.id
+        members = self._lineage_members(root_id)
+        return self._canonical_current_from_members(members or [concept])
+
+    def normalize_lineages(self) -> int:
+        """Repair branched lineage flags while preserving suppressed memories."""
+        repaired_roots = 0
+        with self._lineage_lock:
+            groups: Dict[str, List[Concept]] = {}
+            for concept in self.get_all_concepts(
+                include_suppressed=True,
+                include_superseded=True,
+            ):
+                root_id = getattr(concept, "version_root", None) or concept.id
+                groups.setdefault(root_id, []).append(concept)
+
+            for root_id, members in groups.items():
+                canonical = self._canonical_current_from_members(members)
+                flagged = [
+                    concept
+                    for concept in members
+                    if bool(getattr(concept, "is_current_version", False))
+                ]
+                needs_repair = (
+                    len(flagged) != 1
+                    or flagged[0].id != canonical.id
+                    or getattr(canonical, "valid_to", None) is not None
+                )
+                if not needs_repair:
+                    continue
+
+                repaired_roots += 1
+                terminal_time = ensure_utc(canonical.valid_from) or utc_now()
+                for concept in members:
+                    tags = concept.context_tags or {}
+                    concept.context_tags = tags
+                    concept.version_root = root_id
+                    if concept.id == canonical.id:
+                        concept.is_current_version = True
+                        concept.valid_to = None
+                        tags.pop("superseded_by", None)
+                        tags.pop("superseded_at", None)
+                    else:
+                        concept.is_current_version = False
+                        if concept.valid_to is None:
+                            concept.valid_to = terminal_time
+                        if concept.state != MemoryState.SUPPRESSED:
+                            concept.state = MemoryState.ARCHIVED
+                    self._sync_concept(concept)
+                    self._persist_concept(concept)
+
+        if repaired_roots:
+            logger.warning("repaired %d inconsistent lineage root(s)", repaired_roots)
+        return repaired_roots
+
+    def get_lineage(self, concept_id: str) -> Dict[str, Any]:
+        """Return version lineage + contradiction edges for one concept."""
+        with self._lineage_lock:
+            return self._get_lineage_unlocked(concept_id)
+
+    def _get_lineage_unlocked(self, concept_id: str) -> Dict[str, Any]:
+        target = self.get_concept(concept_id)
+        if target is None:
+            return {}
+
+        root_id = getattr(target, "version_root", None) or target.id
+        lineage_map = {
+            concept.id: concept
+            for concept in self._lineage_members(root_id)
+        }
         if target.id not in lineage_map:
             lineage_map[target.id] = target
 
         ordered = sorted(lineage_map.values(), key=self._lineage_sort_key)
-        current = next((c for c in ordered if getattr(c, "is_current_version", False)), target)
+        current = self._canonical_current_from_members(ordered)
 
         versions: List[Dict[str, Any]] = []
         for concept in ordered:
@@ -1066,6 +1167,7 @@ class LongTermMemory:
         imported_concepts = 0
         imported_relations = 0
         skipped_relations = 0
+        lineages_repaired = 0
 
         if replace_existing:
             self.clear(clear_persistence=persist_import)
@@ -1094,6 +1196,8 @@ class LongTermMemory:
                 self.add_relation(relation)
                 imported_relations += 1
 
+            lineages_repaired = self.normalize_lineages()
+
         finally:
             if not persist_import:
                 self.set_persistence(previous_persistence)
@@ -1102,4 +1206,5 @@ class LongTermMemory:
             "concepts_imported": imported_concepts,
             "relations_imported": imported_relations,
             "relations_skipped": skipped_relations,
+            "lineages_repaired": lineages_repaired,
         }
