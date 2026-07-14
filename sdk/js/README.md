@@ -3,9 +3,10 @@
 Small JavaScript client for the SCM `/v1` REST API. It works in Node 18+,
 Bun, Deno, modern browsers, Cloudflare Workers, and Vercel Edge.
 
-```bash
-npm install scm-memory
-```
+The npm package is not published. From an SCM source checkout, install the
+remote client directly with `npm install ./sdk/js` or import its source module.
+This client requires an SCM REST deployment; it is not the embedded Python
+runtime.
 
 Start SCM locally:
 

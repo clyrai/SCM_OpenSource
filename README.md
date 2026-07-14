@@ -119,7 +119,7 @@ memory.delete_user()  # hard deletion
 ## Advanced Surfaces
 
 REST, MCP, and the HTTP client remain supported for remote or non-Python
-deployments. The JavaScript package is a remote REST client; SCM 1.0 does not
+deployments. The JavaScript package is a remote REST client; SCM 1.1 does not
 claim an embedded JavaScript runtime. See
 [Integrations](docs/INTEGRATIONS.md) and [Deployment](docs/DEPLOYMENT.md).
 
@@ -132,7 +132,9 @@ python scripts/run_product_qualification.py
 The release gate builds and installs the wheel outside the repository, runs
 plain Python and LangChain without an SCM server, checks lifecycle recovery,
 exercises the optional REST and JavaScript surfaces, and audits dependencies.
-See [Quality Gates](docs/QUALITY_GATES.md).
+It also runs deterministic lineage stress and credential-free multi-agent
+attribution gates. See [Quality Gates](docs/QUALITY_GATES.md) and
+[Safety Validation](docs/SAFETY_VALIDATION.md).
 
 ## Documentation
 
@@ -141,6 +143,7 @@ See [Quality Gates](docs/QUALITY_GATES.md).
 - [Product Thesis](docs/PRODUCT.md)
 - [Architecture](docs/ARCHITECTURE.md)
 - [Deployment](docs/DEPLOYMENT.md)
+- [Safety Validation](docs/SAFETY_VALIDATION.md)
 - [Research Artifacts](docs/ARTIFACTS.md)
 
 ## Research

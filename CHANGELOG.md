@@ -4,6 +4,39 @@ Format: each release lists what shipped, why it shipped, what tests verified it,
 
 ---
 
+## v1.1.0 - 2026-07-14
+
+**Theme: deterministic contradiction lineage and permanent attribution safety gates.**
+
+- Restricted contradiction updates to the canonical current lineage leaf and
+  added an internal lineage lock around candidate selection and supersession.
+- Defined the canonical current concept as the newest terminal node ordered by
+  `valid_from`, `created_at`, and ID, and made retrieval resolve stale
+  candidates to that concept.
+- Added load/import normalization for branched snapshots. Local state keeps the
+  original snapshot as the known-good backup; PostgreSQL keeps the pre-repair
+  envelope in revision history. Suppressed canonical memories remain
+  suppressed.
+- Added the additive `lineages_repaired` import/load diagnostic without
+  changing snapshot format v2, public SDK signatures, or the five tools.
+- Added credential-free multi-agent attribution qualification across awake,
+  micro/NREM-like, and deep-sleep states, including metadata preservation,
+  user isolation, runtime-owned tool identity, and untrusted-memory delimiting.
+- Published a sanitized aggregate of the 2,400-response external validation
+  while excluding raw paid responses and credentials.
+
+### Verification
+
+- The release-only contradiction gate runs 120 updates in 25 fresh processes
+  and requires zero failures plus retrieval/current-ID agreement in every run.
+- Deterministic tests cover equal-similarity candidates, randomized import
+  order, historical-candidate rejection, concurrent same-user updates,
+  suppression preservation, idempotent repair, restart recovery, and rollback.
+- PostgreSQL qualification verifies revision-locked repair, pre-repair history,
+  restart idempotence, and failed-repair rollback.
+- Installed-wheel and LangChain qualification remain URL-free; REST, MCP, and
+  JavaScript contracts remain backward compatible.
+
 ## v1.0.0 - 2026-07-13
 
 **Theme: embedded lifecycle memory for Python and LangChain agents.**

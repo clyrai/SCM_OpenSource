@@ -1,6 +1,6 @@
 # Getting Started
 
-SCM 1.0 runs inside the Python process that owns the agent. The default path
+SCM 1.1 runs inside the Python process that owns the agent. The default path
 does not start an SCM service and does not require an SCM endpoint.
 
 ## Plain Python

@@ -9,8 +9,8 @@ included in screenshots.
 
 | Registry | Package | Version |
 |---|---|---|
-| PyPI | `scm-memory` | `1.0.0` |
-| npm | `scm-memory` | `1.0.0` (publish only after registry access is fixed) |
+| PyPI | `scm-memory` | `1.1.0` |
+| npm | `scm-memory` | `1.1.0` metadata only; registry publishing excluded |
 
 The following values must match before a tag is created:
 
@@ -18,13 +18,13 @@ The following values must match before a tag is created:
 - `sdk/js/package.json`
 - `src/version.py`
 - `CHANGELOG.md`
-- Git tag `v1.0.0`
+- Git tag `v1.1.0`
 
 ## Qualification Gate
 
 ```bash
 venv/bin/python scripts/run_product_qualification.py \
-  --output /tmp/scm-v1.0.0-qualification.json
+  --output /tmp/scm-v1.1.0-qualification.json
 ```
 
 Do not publish if this exits nonzero, reports blockers, or skips a required
@@ -45,13 +45,14 @@ The release workflow uses PyPI trusted publishing. Configure PyPI to trust:
 After the merged release commit passes qualification and CI:
 
 ```bash
-git tag v1.0.0
-git push public v1.0.0
+git tag -a v1.1.0 -m "SCM v1.1.0 reliability release"
+git push public v1.1.0
 ```
 
 The tag workflow reruns qualification, validates tag/version parity, builds
 fresh artifacts, runs `twine check`, and publishes only after those gates pass.
-The GitHub Release receives the wheel, source distribution, and `SHA256SUMS`.
+The GitHub Release receives the wheel, source distribution, portable
+`SHA256SUMS`, qualification JSON, and aggregate attribution-evidence archive.
 Release reruns first check whether the exact package version already exists on
 PyPI. An existing version skips only the immutable upload; new versions still
 require the configured trusted publisher.
@@ -60,7 +61,7 @@ Verify the registry package from a new environment:
 
 ```bash
 python3 -m venv /tmp/scm-pypi-check
-/tmp/scm-pypi-check/bin/pip install "scm-memory[langchain]==1.0.0"
+/tmp/scm-pypi-check/bin/pip install "scm-memory[langchain]==1.1.0"
 SCM_DATA_DIR=/tmp/scm-pypi-data /tmp/scm-pypi-check/bin/scm doctor
 /tmp/scm-pypi-check/bin/python -c \
   "from scm import SCM; m=SCM(user_id='release-check'); m.add_memory('SCM is embedded.'); print(m.search_memory('embedded')['ok']); m.close()"
@@ -68,32 +69,19 @@ SCM_DATA_DIR=/tmp/scm-pypi-data /tmp/scm-pypi-check/bin/scm doctor
 
 ## npm
 
-The npm package is not part of the Phase 1 installation promise. Do not add
-`npm install scm-memory` to public quickstarts until the independent registry
-verification below succeeds.
-
-Before publishing the JavaScript SDK from the same release commit:
+The npm package is excluded from V1.1 because `scm-memory` is not currently
+available through the npm registry. Version metadata remains aligned so the
+remote JavaScript source client can be tested against the local REST contract:
 
 ```bash
 cd sdk/js
 npm test
 npm pack --dry-run --json
-npm publish --access=public
 ```
 
-Verify it independently:
-
-```bash
-mkdir -p /tmp/scm-npm-check
-cd /tmp/scm-npm-check
-npm init -y
-npm install scm-memory@1.0.0
-node --input-type=module -e \
-  "import { SCM } from 'scm-memory'; console.log(typeof SCM)"
-```
-
-The JavaScript package remains a remote REST client in 1.0.0. Do not describe
-it as an embedded lifecycle runtime.
+Do not run `npm publish` or add an npm install command to public quickstarts.
+The JavaScript source remains a remote REST client, not an embedded lifecycle
+runtime.
 
 ## Incident Rule
 

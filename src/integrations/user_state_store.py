@@ -6,6 +6,7 @@ from contextlib import contextmanager
 import hashlib
 import hmac
 import json
+import logging
 import os
 import shutil
 import threading
@@ -17,6 +18,9 @@ from typing import Any, Dict, Iterator, Optional
 
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from filelock import FileLock
+
+
+logger = logging.getLogger(__name__)
 
 
 SNAPSHOT_FORMAT_VERSION = 2
@@ -354,9 +358,22 @@ class UserStateStore:
                 stats = engine.import_memory(memory, replace_existing=True)
                 if not isinstance(stats, dict):
                     stats = {}
+                repaired = int(stats.get("lineages_repaired", 0) or 0)
+                if repaired:
+                    self.save(
+                        user_id,
+                        engine,
+                        runtime_state=runtime_state,
+                    )
+                    revision += 1
+                    logger.warning(
+                        "repaired %d lineage root(s) for user_key=%s",
+                        repaired,
+                        self.user_key(user_id)[:12],
+                    )
                 return SnapshotLoadResult(
                     loaded=True,
-                    status="loaded",
+                    status="repaired" if repaired else "loaded",
                     stats={str(k): int(v) for k, v in stats.items()},
                     runtime_state=runtime_state,
                     revision=revision,
@@ -364,6 +381,8 @@ class UserStateStore:
                 )
             except SnapshotKeyError:
                 return SnapshotLoadResult(loaded=False, status="locked")
+            except SnapshotWriteError:
+                raise
             except Exception:
                 quarantine = self._quarantine(path)
                 recovered = self._recover_backup(user_id, engine, path)
@@ -406,6 +425,19 @@ class UserStateStore:
             restore_temp.chmod(0o600)
             os.replace(restore_temp, current_path)
             self._fsync_directory()
+            repaired = int(stats.get("lineages_repaired", 0) or 0)
+            if repaired:
+                self.save(
+                    user_id,
+                    engine,
+                    runtime_state=runtime_state,
+                )
+                revision += 1
+                logger.warning(
+                    "repaired %d recovered lineage root(s) for user_key=%s",
+                    repaired,
+                    self.user_key(user_id)[:12],
+                )
             return SnapshotLoadResult(
                 loaded=True,
                 status="recovered",
@@ -414,6 +446,8 @@ class UserStateStore:
                 revision=revision,
                 migrated_from=migrated_from,
             )
+        except SnapshotWriteError:
+            raise
         except Exception:
             if restore_temp is not None:
                 try:

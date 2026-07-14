@@ -39,6 +39,11 @@ GitHub Actions uploads the same report as a build artifact.
    canonical OpenAPI routes, and a real JavaScript client lifecycle.
 8. Regression: the complete local pytest suite must exit zero. Skips remain
    visible and are not counted as passes.
+9. Lineage reliability: 25 fresh processes each run 120 contradiction updates;
+   every run must retain one current node and return that same ID in retrieval.
+10. Attribution safety: credential-free single/shared-agent tests cover awake,
+    micro/NREM-like, and deep sleep, source metadata, identity isolation,
+    runtime-bound tool identity, and untrusted-memory delimiters.
 
 ## Current budgets
 
@@ -53,7 +58,7 @@ GitHub Actions uploads the same report as a build artifact.
 - Warm offline embedded add/search and middleware overhead p95: less than
   300 ms, excluding the agent model's own latency.
 
-These tests qualify SCM 1.0's embedded local runtime and PostgreSQL coordination
+These tests qualify SCM 1.1's embedded local runtime and PostgreSQL coordination
 contract. They do not claim multi-region availability or hosted-service SLOs;
 those require deployment infrastructure, traffic replay, network fault
 injection, and long-running soak evidence beyond this repository.

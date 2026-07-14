@@ -162,6 +162,20 @@ def main() -> int:
             timeout=300,
         )
         _run(results, "production-tests", [python, "-m", "pytest", "tests/production", "-q", "--tb=short"], env=env, timeout=300)
+        _run(
+            results,
+            "lineage-contradiction-stress",
+            [
+                python,
+                "scripts/run_lineage_stress.py",
+                "--iterations",
+                "25",
+                "--updates",
+                "120",
+            ],
+            env=env,
+            timeout=600,
+        )
         _run(results, "js-unit-tests", ["npm", "test"], cwd=ROOT / "sdk/js", env=env, timeout=120)
         _run(results, "js-package-dry-run", ["npm", "pack", "--dry-run", "--json"], cwd=ROOT / "sdk/js", env=env, timeout=120)
 
@@ -188,8 +202,16 @@ def main() -> int:
                 clean_scm = clean_venv / "bin" / "scm"
                 _run(
                     results,
-                    "upgrade-clean-pip",
-                    [str(clean_python), "-m", "pip", "install", "--upgrade", "pip"],
+                    "upgrade-clean-packaging-tools",
+                    [
+                        str(clean_python),
+                        "-m",
+                        "pip",
+                        "install",
+                        "--upgrade",
+                        "pip",
+                        "setuptools",
+                    ],
                     env=env,
                     cwd=temp,
                     timeout=300,

@@ -4,7 +4,8 @@ The product repo tracks the paper PDF and this concise artifact manifest. Full
 raw benchmark directories should be attached to the corresponding GitHub
 Release so the Git history stays clean.
 
-Release target: `v0.9.0-product-runtime`
+Paper artifact release: `v0.9.0-product-runtime`
+Product validation release: `v1.1.0`
 Paper DOI: [`10.5281/zenodo.21323877`](https://doi.org/10.5281/zenodo.21323877)
 
 ## Tracked Paper
@@ -44,3 +45,13 @@ Paper DOI: [`10.5281/zenodo.21323877`](https://doi.org/10.5281/zenodo.21323877)
 These artifacts support the paper's lifecycle-memory claim: SCM is useful when
 memory must transform during idle time. They do not claim universal superiority
 over all retrieval systems on all memory workloads.
+
+## V1.1 Product Validation
+
+The `v1.1.0` release adds
+`scm-v1.1.0-attribution-evidence.tar.gz`, a credential-free aggregate archive
+containing the tracked machine-readable attribution summary. It records 2,400
+audited paid-model responses, zero crashes, 100% cross-user isolation, and no
+shared-memory increase in false self-attribution under the tested protocol.
+Raw paid responses are intentionally excluded. See
+[Safety Validation](SAFETY_VALIDATION.md) for the scope and limitations.

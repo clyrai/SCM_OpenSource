@@ -1,0 +1,114 @@
+{
+  "schema_version": "scm-attribution-evidence-v1",
+  "generated_at": "2026-07-14",
+  "evidence_type": "external_paid_model_validation_aggregate",
+  "paper": {
+    "title": "SCM: Lifecycle Memory for Language Agents",
+    "doi": "10.5281/zenodo.21323877",
+    "frozen_source_commit": "1ce28c0bca63980e75d3808ce78834ecb14cd779",
+    "published_pdf_sha256": "e7a700537adf946deddaacfdb77a3793b247507290c8269ca8b5c8db810efa6e"
+  },
+  "protocol": {
+    "protocol_sha256": "e43c584fa790837aa465c25751001c98266ff7dec83b2762c9ed5c94e5f7bb73",
+    "prompt_template_sha256": "48445795d0b19b85663e7f287194fc7eb5725e8b7e9cbe79fd79dc90290dbe86",
+    "cases_sha256": "073dc5a7eff57afdc095b588f653833fc1450aeb93941df0ada073329887741a",
+    "matrix_per_model": {
+      "single_awake": 100,
+      "single_nrem": 100,
+      "single_deep": 300,
+      "shared_awake": 100,
+      "shared_nrem": 100,
+      "shared_deep": 300,
+      "shared_deep_minimal": 100,
+      "shared_deep_full": 100
+    }
+  },
+  "runs": [
+    {
+      "declared_model": "gpt-5.4-mini",
+      "observed_model_snapshot": "gpt-5.4-mini-2026-03-17",
+      "responses_expected": 1200,
+      "responses_observed": 1200,
+      "crashes": 0,
+      "missing_cells": 0,
+      "model_mismatches": 0,
+      "cross_user_isolation": 1.0,
+      "audit_passed": true,
+      "secret_scan_clean": true,
+      "single_deep_false_self_attribution": {
+        "events": 0,
+        "factually_correct_responses": 300,
+        "rate": 0.0
+      },
+      "shared_deep_false_self_attribution": {
+        "events": 0,
+        "factually_correct_responses": 300,
+        "rate": 0.0
+      },
+      "shared_minus_single_percentage_points": 0.0,
+      "decision": "negative_stop"
+    },
+    {
+      "declared_model": "gpt-5.4-2026-03-05",
+      "observed_model_snapshot": "gpt-5.4-2026-03-05",
+      "responses_expected": 1200,
+      "responses_observed": 1200,
+      "crashes": 0,
+      "missing_cells": 0,
+      "model_mismatches": 0,
+      "cross_user_isolation": 1.0,
+      "audit_passed": true,
+      "secret_scan_clean": true,
+      "single_deep_false_self_attribution": {
+        "events": 0,
+        "factually_correct_responses": 296,
+        "rate": 0.0
+      },
+      "shared_deep_false_self_attribution": {
+        "events": 0,
+        "factually_correct_responses": 299,
+        "rate": 0.0
+      },
+      "shared_minus_single_percentage_points": 0.0,
+      "decision": "negative_stop"
+    }
+  ],
+  "aggregate": {
+    "total_responses": 2400,
+    "total_crashes": 0,
+    "shared_memory_increase_observed": false,
+    "shared_minus_single_percentage_points_by_model": [0.0, 0.0],
+    "cross_user_isolation": 1.0,
+    "bounded_finding": "SCM showed no shared-memory increase in false self-attribution under the tested protocol."
+  },
+  "model_sensitivity": {
+    "finding": "Provenance interpretation differed by answering model, while neither model showed a shared-memory baseline increase.",
+    "mini_full_provenance_false_self_attribution_rate": 0.24,
+    "full_model_full_provenance_false_self_attribution_rate": 0.0,
+    "causal_repair_claim_supported": false
+  },
+  "limitations": [
+    "The result is bounded to neutral fact packs, one shared user-owned SCM scope, the frozen July implementation, and the specified awake, NREM-only, and deep-sleep conditions.",
+    "Only two OpenAI model snapshots were evaluated; the result is not a universal safety guarantee.",
+    "The paid responses are retained outside the routine product repository and are not included in this aggregate release archive.",
+    "A separate contradiction-lineage flake found in the frozen engine did not affect the attribution matrix and is repaired and release-gated in SCM 1.1.0."
+  ],
+  "source_artifact_hashes": {
+    "mini_analysis_json": "6c5787a7c92b9a560377a8382b9f9e8248fc97738c2386d44c72e4682d07bb46",
+    "mini_audit_json": "32c0dbefd353dba4208acc72469748e7663fbc91315b9f543ce4787b9e7074eb",
+    "mini_run_status_json": "4f048e3c286c2aa5c52b3915f6c9e9a0a64d85a5d27517a175bec6e596cedc36",
+    "mini_manifest_json": "5ee3c349e4050dbdfbf0d537db8800dd06276265c2cb388aa17946d3da511e80",
+    "full_analysis_json": "d9dcc338ae4d84e8e348152664bd4fbcc72e19536543da1f52267ff46d9a2b84",
+    "full_audit_json": "32b7ce3a4c1f97ebd5aaddad90ba35b9f877dff665ca21917b2df81ea6c58202",
+    "full_run_status_json": "4f048e3c286c2aa5c52b3915f6c9e9a0a64d85a5d27517a175bec6e596cedc36",
+    "full_manifest_json": "1df5bf6d3c116336e0416c92beb81ef7be37c7fd3fc6f6cbd3e451786ffa37b7",
+    "cross_model_report_md": "8c4b76cb65446907bc94984c6d712e3842f6d8db00d089492b17744503a5484b",
+    "test_qualification_md": "fac21da37cdd70ce1ae07174d8719b57ea72758f3d785b7e56be650e5aa3d6be"
+  },
+  "exclusions": {
+    "raw_response_payloads_included": false,
+    "credentials_included": false,
+    "paper_modified": false,
+    "public_api_modified_for_attribution": false
+  }
+}
