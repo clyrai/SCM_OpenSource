@@ -278,6 +278,7 @@ def main() -> int:
                             "-r",
                             str(audit_requirements),
                             "--no-deps",
+                            "--disable-pip",
                             "--progress-spinner=off",
                             "--strict",
                         ],
